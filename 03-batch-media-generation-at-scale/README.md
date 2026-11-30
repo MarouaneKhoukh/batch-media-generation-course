@@ -18,7 +18,7 @@ Run → Recover → Optimize → Control
 > Parallel Jobs need quota. Serverless AI Jobs count toward Compute quotas: one VM, one disk and one allocation per running Job, plus GPUs for regular VMs. A new account starts with 2 regular and 2 preemptible VMs per region. Homework 3 runs 10 Jobs in parallel, so request an increase to at least 10 preemptible VMs, 10 disks and the matching allocations before the homework week. How to check and increase quotas: [3.1](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once).
 
 > [!WARNING]
-> Cancel your Jobs (`nebius ai job cancel <job_ID>`) and stop your Endpoints when you finish the module to avoid charges. Set a `--timeout` on every Job and a `budget_usd` on every run. Run the lessons on 10 to 100 records; all 200 records is the homework. Keep video to a 10-record sample.
+> Cancel your Jobs (`nebius ai job cancel <job_ID>`) and stop your Endpoints when you finish the module to avoid charges. Set a `--timeout` on every Job and a `budget_usd` on every run. Use 25 records in the lessons. For homework, process all 200 and generate videos for 25.
 
 * Video Link (Coming Soon)
 * Slides (Coming Soon)
@@ -26,6 +26,32 @@ Run → Recover → Optimize → Control
 <p align="center">
   <img src="../images/diagram-batch-scale.png" alt="Records fan out to Spot GPU workers that save progress after each record. An interrupted worker returns its records to the queue. Each result is written once to object storage, with a cost report. An interrupted run resumes and skips records that are already done" width="100%">
 </p>
+
+## Run from your own Nebius account
+
+JupyterLab and VS Code run Python on your laptop. A live notebook submits Jobs to the project selected by your local Nebius CLI. Opening a different account in the web console only changes the browser session. The GPU Job, bucket and judge use these three settings:
+
+| Used for | What to configure |
+|---|---|
+| GPU Jobs (3.1–3.4) | Sign in with your own Nebius CLI profile, select your project, and check its Spot GPU quota. The examples were tested on a Spot H100 in `eu-north1`. |
+| Object Storage (3.1–3.4) | Create your course bucket in that project. Set up S3-compatible access keys with read/write access to that bucket for the notebook. The Job also needs permission to mount it. Follow the [Module 1 setup](../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md#set-up-the-cli-and-the-bucket). |
+| Picture reviews (3.3–3.4) | Set your own Token Factory `NEBIUS_API_KEY` as in [Module 2](../02-multi-agent-media-workflows/README.md). The judge reads Module 2’s local `code/.env` first, then the kernel environment. A saved key from another account takes precedence over a new environment variable. |
+
+**When switching accounts for a recording**, start a new terminal. For example, create a CLI profile with `nebius profile create filming`, complete sign-in with the filming account, then run `nebius profile activate filming`. Compare `nebius config get parent-id` with the project ID in that account’s console. Set up the filming account’s storage credentials with `aws configure --profile filming` and replace the Module 2 judge key locally. Keep credentials off screen.
+
+From the **course repository root**, start a fresh JupyterLab server so the kernel inherits your selections:
+
+```bash
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN NEBIUS_SUBNET_ID
+export AWS_PROFILE=filming
+export BUCKET="your-course-bucket"
+# If your project requires a subnet, set NEBIUS_SUBNET_ID to its own subnet ID.
+uv sync --extra notebooks
+cd 03-batch-media-generation-at-scale/code
+../../.venv/bin/jupyter-lab
+```
+
+Run **Check your account** by itself. Read the project, bucket, region, storage credential source and subnet on screen. Lessons 3.3 and 3.4 also check judge model access and show where the key came from. Those checks read account information without submitting a Job or buying a review. Bucket access and model access alone do not verify GPU capacity or identify the owner of a Token Factory key. When the selections match, run the next live cell. The saved recording modes in 3.3 and 3.4 work offline.
 
 ## What you will learn
 
@@ -36,7 +62,7 @@ By the end of this module, you will be able to:
 * Measure startup and generation costs, compare one record per Job with several records sharing one model load, and pick the configuration with the lowest cost per usable output at your quality bar
 * Set a spending limit, timeouts and a minimum acceptance rate, check that the run stops when a limit is breached, and report completion, failures, quality and cost
 
-Default path for the whole module: [Sana](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-sana/README.md) on L40S for images, [Kokoro-82M](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-kokoro-82m/README.md) for voice and [Wan2.2-I2V-A14B](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-wan22-i2v-a14b/README.md) on H100 for the video sample. Records: [`examples/mediafactory/data/kids.csv`](../examples/mediafactory/data/kids.csv), 200 records (`id`, `name`, `age`, `wishlist`), and its first 10 rows in [`kids_10.csv`](../examples/mediafactory/data/kids_10.csv). Lessons that use 100 records take the first 100 rows of `kids.csv`. Every run writes `events.jsonl`, `metrics.json` and `summary.json` to its run folder in the bucket.
+Default path for the whole module: [Sana](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-sana/README.md) on L40S for images, [Kokoro-82M](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-kokoro-82m/README.md) for voice and [Wan2.2-I2V-A14B](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-wan22-i2v-a14b/README.md) on H100 for the video sample. The lessons use the first 25 children from the [Module 1 dataset](../01-consistent-media-generation-on-serverless-gpus/assets/kids.csv), which includes their illustration prompts. For homework, use all 200 records in [`examples/mediafactory/data/kids.csv`](../examples/mediafactory/data/kids.csv). Every run writes `events.jsonl`, `metrics.json` and `summary.json` to its run folder in the bucket.
 
 ## Lessons
 
@@ -47,7 +73,7 @@ Default path for the whole module: [Sana](https://github.com/nebius/serverless-a
 
 ## Homework 3: Factory Scale Challenge
 
-Scale the Personalized Media Factory to all 200 records in `kids.csv` over 10 Jobs in parallel: card text, image and voice for every record, video for a 10-record sample. Use Spot Jobs, your 3.3 configuration and the 3.4 limits, and survive at least one interruption → resume.
+Scale the Personalized Media Factory to all 200 records in `kids.csv` over 10 Jobs in parallel: card text, image and voice for every record, video for a fixed-seed sample of 25 records. Use Spot Jobs, your 3.3 configuration and the 3.4 limits, and survive at least one interruption → resume.
 
 * Before you start: a quota of at least 10 preemptible VMs (see the note at the top)
 * Submit your `summary.json`: records, Jobs, completed, dead-lettered, total cost, cost per accepted asset, saved vs on-demand, p50 and p95 time per asset, judge pass rate, and the resume proof (records done before the interruption, records regenerated after it)

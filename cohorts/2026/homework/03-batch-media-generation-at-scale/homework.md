@@ -10,7 +10,7 @@ In this homework, you scale the Personalized Media Factory to 200 records over 1
 
 * Records: all 200 records in [`examples/mediafactory/data/kids.csv`](../../../../examples/mediafactory/data/kids.csv) (`id`, `name`, `age`, `wishlist`)
 * Prompts: your Homework 1 creative idea, personalized per record
-* Assets per record: card text, image and voice. Video for a 10-record sample only, picked with a fixed seed.
+* Assets per record: card text, image and voice. Generate videos for 25 of the 200 records. Use a fixed seed so you can reproduce the sample.
 * Models (fixed for this homework): Sana for images, Kokoro-82M for voice, Wan2.2-I2V-A14B for the video sample
 * Jobs: 10 spot Jobs in parallel (`--preemptible --follows-spot-price`), each with a `--timeout`
 * Your configuration from [3.3](../../../../03-batch-media-generation-at-scale/03-optimizing-cost.md)
