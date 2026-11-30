@@ -4,18 +4,66 @@ import hashlib
 import io
 import json
 import time
+from collections.abc import Iterator
 from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 from PIL import Image
+from pydantic import BaseModel
 
-from batch_jobs import TERMINAL, cli, read_object, wait_for_jobs
+from batch_jobs import PNG_END, TERMINAL, Order, SpotBatch, cli, read_object, wait_for_jobs
+
+PICTURE_WAIT_SECONDS = 65 * 60
+type Fingerprints = dict[str, dict[str, str]]
 
 
-def job_info(job_id):
+class ResumeCost(BaseModel):
+    """Estimates at the two hourly rates for the same elapsed GPU time."""
+
+    basis: str
+    gpu_hours_estimate: float
+    spot_usd_per_hour: float
+    on_demand_usd_per_hour: float
+    spot_usd_estimate: float
+    on_demand_usd_estimate: float
+    saved_usd_estimate: float
+
+
+class ResumeSummary(BaseModel):
+    """Record the provenance of the original and resumed pictures."""
+
+    run_id: str
+    jobs: dict[str, str]
+    job_states: dict[str, str]
+    completed_before_interruption: list[str]
+    drawn_on_resume: list[str]
+    regenerated_ids: list[str]
+    regenerated_count: int
+    completed: int
+    cost: ResumeCost
+
+
+def submit_pausing_worker(
+    batch: SpotBatch, label: str, children: list[Order], pause_after: int
+) -> str:
+    """Submit a worker that waits for cancellation after the requested picture."""
+    if not 0 < pause_after < len(children):
+        raise ValueError("Pause after at least one picture and before the batch finishes.")
+    command = f"/app/pause_worker.py /inputs/kids.csv /data/{batch.prefix}/{label} {pause_after} {len(children)}"
+    script = Path(__file__).with_name("pause_worker.py")
+    return batch.submit(
+        label, children, worker_command=command, extra_files=((script, "/app/pause_worker.py"),)
+    )
+
+
+def job_info(job_id: str) -> dict[str, Any]:
+    """Fetch a Job’s current metadata and state."""
     return json.loads(cli("ai", "job", "get", job_id, "--format", "json"))
 
 
-def picture_keys(batch, attempt):
+def picture_keys(batch: SpotBatch, attempt: str) -> Iterator[str]:
+    """Yield the illustration keys already visible for one attempt."""
     prefix = f"{batch.prefix}/{attempt}/cards/"
     pages = batch.s3.get_paginator("list_objects_v2").paginate(Bucket=batch.bucket, Prefix=prefix)
     for page in pages:
@@ -25,26 +73,30 @@ def picture_keys(batch, attempt):
                 yield key
 
 
-def wait_for_five(batch, job_id):
+def wait_for_pictures(batch: SpotBatch, job_id: str, label: str, count_needed: int) -> None:
+    """Wait for a checkpoint or an earlier Spot interruption."""
     previous = None
-    deadline = time.monotonic() + 65 * 60
+    deadline = time.monotonic() + PICTURE_WAIT_SECONDS
     while time.monotonic() < deadline:
-        count = sum(1 for _ in picture_keys(batch, "first"))
+        count = sum(1 for _ in picture_keys(batch, label))
         state = job_info(job_id)["status"]["state"]
         if (state, count) != previous:
             print(f"{state} · {count} pictures in the bucket", flush=True)
             previous = (state, count)
         if state in TERMINAL:
-            if fingerprints(batch, "first"):
-                return  # A real Spot interruption may arrive before the fifth picture.
-            raise RuntimeError(f"{job_id} stopped before saving a picture. Use a new take for the demo.")
-        if count >= 5:
+            if fingerprints(batch, label):
+                return  # A real Spot interruption may arrive before the checkpoint.
+            raise RuntimeError(
+                f"{job_id} stopped before saving a picture. Use a new run name for the demo."
+            )
+        if count >= count_needed:
             return
         time.sleep(5)
     raise TimeoutError(f"Check {job_id} in the Jobs console.")
 
 
-def cancel_and_wait(job_id):
+def cancel_and_wait(job_id: str, label: str) -> str:
+    """Cancel a running Job and wait for the terminal state."""
     state = job_info(job_id)["status"]["state"]
     if state not in TERMINAL and state not in {"CANCELLING", "CANCELING"}:
         print(f"nebius ai job cancel {job_id} --async", flush=True)
@@ -53,10 +105,11 @@ def cancel_and_wait(job_id):
         except RuntimeError:
             if job_info(job_id)["status"]["state"] not in TERMINAL:
                 raise
-    return wait_for_jobs({"first": job_id}, interval=3)["first"]
+    return wait_for_jobs({label: job_id}, interval=3)[label]
 
 
-def fingerprints(batch, attempt):
+def fingerprints(batch: SpotBatch, attempt: str) -> Fingerprints:
+    """Fingerprint complete PNGs so resumed work can be checked independently."""
     pictures = {}
     for key in picture_keys(batch, attempt):
         obj = batch.s3.get_object(Bucket=batch.bucket, Key=key)
@@ -68,7 +121,7 @@ def fingerprints(batch, attempt):
                     raise ValueError("expected a PNG")
                 picture.verify()
             # Pillow can decode all pixels even if the upload lost its final checksum.
-            if not data.endswith(bytes.fromhex("00000000 49454e44 ae426082")):
+            if not data.endswith(PNG_END):
                 raise ValueError("missing complete PNG end marker")
             with Image.open(io.BytesIO(data)) as picture:
                 picture.load()
@@ -84,50 +137,78 @@ def fingerprints(batch, attempt):
     return pictures
 
 
-def save_json(batch, filename, value):
+def save_json(batch: SpotBatch, filename: str, value: dict[str, Any]) -> None:
+    """Save a JSON report in the bucket and the matching local folder."""
     data = json.dumps(value, indent=2, sort_keys=True)
-    batch.s3.put_object(Bucket=batch.bucket, Key=f"{batch.prefix}/{filename}",
-                        Body=data.encode(), ContentType="application/json")
+    batch.s3.put_object(
+        Bucket=batch.bucket,
+        Key=f"{batch.prefix}/{filename}",
+        Body=data.encode(),
+        ContentType="application/json",
+    )
     (batch.folder / filename).write_text(data)
 
 
-def first_snapshot(batch):
-    """Keep the original comparison even if the presenter restarts the notebook."""
+def first_snapshot(batch: SpotBatch, label: str = "first") -> Fingerprints:
+    """Reuse the original fingerprint snapshot across notebook restarts."""
     saved = read_object(batch.s3, batch.bucket, f"{batch.prefix}/before-resume.json")
     if saved is not None:
         return json.loads(saved)
-    before = fingerprints(batch, "first")
+    before = fingerprints(batch, label)
     if not before:
         raise RuntimeError("No complete PNGs found to resume from.")
     save_json(batch, "before-resume.json", before)
     return before
 
 
-def worker_draws(batch):
-    data = read_object(batch.s3, batch.bucket, f"{batch.prefix}/resume/metrics_batch.json")
+def drawn_order_ids(batch: SpotBatch, label: str) -> set[str]:
+    """Read the IDs that the worker actually drew from its illustration timings."""
+    data = read_object(batch.s3, batch.bucket, f"{batch.prefix}/{label}/metrics_batch.json")
     if data is None:
-        raise RuntimeError("The resume Job has no final metrics. Check its status and logs.")
+        raise RuntimeError(f"The {label} Job has no final metrics. Check its status and logs.")
     return set(json.loads(data)["steps"]["illustration"]["latency_s"])
 
 
-def finished_time(batch, label, job):
+def finished_time(
+    batch: SpotBatch, label: str, job: dict[str, Any], *, fallback_key: str | None = None
+) -> datetime:
+    """Read the Job end time or use a supplied post-stop object as an upper estimate."""
     status = job["status"]
     if status.get("finished_at"):
         return datetime.fromisoformat(status["finished_at"])
     if status["state"] in {"CANCELLED", "CANCELED"}:
-        ops = json.loads(cli("ai", "job", "operation", "list", "--resource-id",
-                             job["metadata"]["id"], "--format", "json"))
+        ops = json.loads(
+            cli(
+                "ai",
+                "job",
+                "operation",
+                "list",
+                "--resource-id",
+                job["metadata"]["id"],
+                "--format",
+                "json",
+            )
+        )
         for op in ops.get("operations", []):
             if op["description"].lower() == "cancel job" and op.get("finished_at"):
                 return datetime.fromisoformat(op["finished_at"])
     # Some Spot failures have no end time. The saved snapshot was taken just after the stop.
-    if label == "first":
-        obj = batch.s3.head_object(Bucket=batch.bucket, Key=f"{batch.prefix}/before-resume.json")
+    if fallback_key is not None:
+        obj = batch.s3.head_object(Bucket=batch.bucket, Key=f"{batch.prefix}/{fallback_key}")
         return obj["LastModified"]
-    raise ValueError("No finish time is available for the resume Job.")
+    raise ValueError(f"No finish time is available for Job {label}.")
 
 
-def save_summary(batch, jobs, before, drawn, spot_rate, regular_rate):
+def save_summary(
+    batch: SpotBatch,
+    jobs: dict[str, str],
+    before: Fingerprints,
+    drawn: set[str],
+    spot_rate: float,
+    regular_rate: float,
+    *,
+    interrupted_label: str = "first",
+) -> dict[str, Any]:
     """Save the evidence for this run alongside the pictures."""
     seconds = 0.0
     states = {}
@@ -135,29 +216,30 @@ def save_summary(batch, jobs, before, drawn, spot_rate, regular_rate):
         job = job_info(job_id)
         states[label] = job["status"]["state"]
         created = datetime.fromisoformat(job["metadata"]["created_at"])
-        finished = finished_time(batch, label, job)
+        fallback = "before-resume.json" if label == interrupted_label else None
+        finished = finished_time(batch, label, job, fallback_key=fallback)
         seconds += (finished - created).total_seconds()
     hours = seconds / 3600
-    cost = {
-        "basis": "one GPU per Job, create-to-finish elapsed time, fixed example rates",
-        "gpu_hours_estimate": round(hours, 4),
-        "spot_usd_per_hour": spot_rate,
-        "on_demand_usd_per_hour": regular_rate,
-        "spot_usd_estimate": round(hours * spot_rate, 4),
-        "on_demand_usd_estimate": round(hours * regular_rate, 4),
-        "saved_usd_estimate": round(hours * (regular_rate - spot_rate), 4),
-    }
+    cost = ResumeCost(
+        basis="one GPU per Job, create-to-finish elapsed time, fixed example rates",
+        gpu_hours_estimate=round(hours, 4),
+        spot_usd_per_hour=spot_rate,
+        on_demand_usd_per_hour=regular_rate,
+        spot_usd_estimate=round(hours * spot_rate, 4),
+        on_demand_usd_estimate=round(hours * regular_rate, 4),
+        saved_usd_estimate=round(hours * (regular_rate - spot_rate), 4),
+    )
     redrawn = drawn.intersection(before)
-    report = {
-        "run_id": batch.run_id,
-        "jobs": jobs,
-        "job_states": states,
-        "completed_before_interruption": sorted(before),
-        "drawn_on_resume": sorted(drawn),
-        "regenerated_ids": sorted(redrawn),
-        "regenerated_count": len(redrawn),
-        "completed": len(drawn.union(before)),
-        "cost": cost,
-    }
+    report = ResumeSummary(
+        run_id=batch.run_id,
+        jobs=jobs,
+        job_states=states,
+        completed_before_interruption=sorted(before),
+        drawn_on_resume=sorted(drawn),
+        regenerated_ids=sorted(redrawn),
+        regenerated_count=len(redrawn),
+        completed=len(drawn.union(before)),
+        cost=cost,
+    ).model_dump()
     save_json(batch, "summary.json", report)
     return report

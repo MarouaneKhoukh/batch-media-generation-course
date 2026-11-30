@@ -7,8 +7,9 @@ from pathlib import Path
 from batch_inference import draw_illustration, load_image_model, load_kids, write_text
 
 
-def run(csv_path, output, pause_after):
-    kids = load_kids(200, csv_path)
+def run(csv_path: Path, output: Path, pause_after: int, order_count: int) -> None:
+    """Draw the assigned orders and pause at the cancellation checkpoint."""
+    kids = load_kids(order_count, csv_path)
     model = load_image_model()
     for number, kid in enumerate(kids, start=1):
         folder = output / "cards" / kid.id
@@ -24,4 +25,4 @@ def run(csv_path, output, pause_after):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]))
+    run(Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]))

@@ -1,34 +1,118 @@
 """Lesson 3.3. Time the Spot Jobs, review their pictures, and price each PASS."""
 
+from __future__ import annotations
+
 import hashlib
 import io
 import json
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
-from batch_jobs import SpotBatch, cli, read_object, wait_for_jobs
 from PIL import Image
+from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
+
+from batch_jobs import (
+    IMAGE_SIZE,
+    PNG_END,
+    WORKER_IMAGE,
+    Order,
+    SpotBatch,
+    cli,
+    read_object,
+    wait_for_jobs,
+)
+from module2 import (
+    ASSETS,
+    JUDGE,
+    Brief,
+    JudgeReply,
+    LLMPrice,
+    Rubric,
+    Tracer,
+    judge_keyframe,
+    optional_setting,
+    read_env,
+)
 from spot_resume import job_info, save_json
 
-from models import JUDGE, Brief
-from review_loop import ASSETS, JudgeReply, Rubric, judge_keyframe
-from tools import optional_setting, read_env
-from tracing import LLMPrice, Tracer
+if TYPE_CHECKING:
+    from IPython.display import Markdown
 
-PNG_END = bytes.fromhex("00000000 49454e44 ae426082")
 RUBRIC_PATH = ASSETS / "rubric.yaml"
 VISION_MODEL = "google/gemma-3-27b-it"
 
 
-def split_kids(kids, size):
+type PictureVerdict = Literal["PASS", "RETRY", "WEAK", "UNPARSEABLE", "MISSING", "INVALID"]
+
+
+class PictureReview(BaseModel):
+    """A child's draft, validation result and judge usage for one Job attempt."""
+
+    id: str
+    name: str
+    job_id: str
+    key: str
+    verdict: PictureVerdict = "MISSING"
+    tokens_in: int = 0
+    tokens_out: int = 0
+    image_sha256: str | None = None
+    reasons: list[str] | None = None
+    criteria: list[dict[str, Any]] | None = None
+
+
+class JobTiming(TypedDict):
+    """The Job's timestamps as recorded in its timing receipt."""
+
+    id: str
+    state: str
+    created: str
+    finished: str | None
+    observed: str
+    failed_at_startup: NotRequired[bool]
+
+
+class ScoredJob(JobTiming):
+    """One Job attempt, including interrupted attempts and their surviving pictures."""
+
+    elapsed_s: float
+    startup_and_load_s: float | None
+    drawing_s: float | None
+    pictures: list[dict[str, Any]]
+
+
+class SetupSummary(BaseModel):
+    """Time, review results and estimated spend for a single grouping of the orders."""
+
+    jobs: int
+    requested: int
+    reviewed: int
+    accepted: int
+    verdicts: dict[PictureVerdict, int]
+    pass_rate: float | None
+    gpu_hours: float
+    wall_min: float
+    tokens_in: int
+    tokens_out: int
+    startup_and_load_min: float | None
+    drawing_min: float | None
+    gpu_usd: float
+    judge_usd: float
+    total_usd: float
+    usd_per_accepted: float | None
+
+
+def split_kids(kids: list[Order], size: int) -> list[list[Order]]:
+    """Split the ordered list of children into shards of at most size records."""
     return [kids[start : start + size] for start in range(0, len(kids), size)]
 
 
-def picture_brief(kid):
+def picture_brief(kid: Order) -> Brief:
+    """Use the child's original illustration prompt and wishlist as the judge's brief."""
     return Brief(
         product="A Christmas storybook illustration",
         audience=f"A child aged {kid['age']}",
@@ -39,7 +123,8 @@ def picture_brief(kid):
     )
 
 
-def write_json(path, data):
+def write_json(path: Path, data: object) -> None:
+    """Replace a local JSON file only after the new contents have been written."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, indent=2) + "\n")
@@ -52,23 +137,35 @@ REVIEW_INSTRUCTIONS = (
 )
 
 
-async def check_judge_account():
-    source = "Module 2 code/.env" if read_env().get("NEBIUS_API_KEY") else "kernel environment"
-    await live_judge()
-    print(f"Token Factory model access verified: {VISION_MODEL} (key from {source})")
-
-
-async def live_judge():
+def judge_provider() -> OpenAIProvider:
+    """Connect the OpenAI-compatible client to Token Factory with the configured key."""
     key = optional_setting("NEBIUS_API_KEY")
     if not key:
         raise ValueError("Set NEBIUS_API_KEY in the Module 2 code/.env or your environment.")
-    provider = OpenAIProvider(base_url=JUDGE.base_url, api_key=key)
-    models = await provider.client.models.list()
+    return OpenAIProvider(base_url=JUDGE.base_url, api_key=key)
+
+
+async def check_judge_account() -> None:
+    """Check that the API key can list the lesson's vision model before paying for Jobs."""
+    provider = judge_provider()
+    try:
+        models = await provider.client.models.list()
+    finally:
+        await provider.client.close()
     if VISION_MODEL not in {model.id for model in models.data}:
         raise ValueError(f"The recording judge {VISION_MODEL} is unavailable on this account.")
+    source = "Module 2 code/.env" if read_env().get("NEBIUS_API_KEY") else "kernel environment"
+    print(f"Token Factory model access verified: {VISION_MODEL} (key from {source})")
+
+
+async def live_judge() -> Agent:
+    """Build the agent used by Module 2's judge_keyframe loop."""
     rubric = Rubric.from_yaml(RUBRIC_PATH)
     ids = [c.id for c in rubric.criteria if c.scope == "keyframe"]
     schema = JudgeReply.model_json_schema()
+    # Constrain the allowed IDs and number of scores to match the keyframe rubric.
+    # Token Factory receives its JSON schema through response_format in extra_body.
+    # output_type=str lets Module 2 parse the raw reply and trace format retries itself.
     schema["$defs"]["CriterionResult"]["properties"]["id"]["enum"] = ids
     schema["properties"]["criteria"].update(minItems=len(ids), maxItems=len(ids))
     response_format = {
@@ -76,15 +173,19 @@ async def live_judge():
         "json_schema": {"name": "picture_review", "schema": schema},
     }
     return Agent(
-        OpenAIChatModel(VISION_MODEL, provider=provider),
+        OpenAIChatModel(VISION_MODEL, provider=judge_provider()),
         output_type=str,
         instructions=REVIEW_INSTRUCTIONS,
         model_settings={"temperature": 0, "extra_body": {"response_format": response_format}},
     )
 
 
-def run_jobs(batch, groups, label, parallel=5):
+def run_jobs(
+    batch: SpotBatch, groups: list[list[Order]], label: str, parallel: int
+) -> dict[str, JobTiming]:
     """Submit each group once. Use the same concurrency limit for every group size."""
+    if parallel < 1:
+        raise ValueError("Use at least one parallel Job.")
     jobs = {}
     for start in range(0, len(groups), parallel):
         wave = {}
@@ -112,10 +213,12 @@ def run_jobs(batch, groups, label, parallel=5):
     return jobs
 
 
-def retry_one_missing(batch, groups, jobs):
-    """One recovery Job at most. Keep any picture that reached the bucket."""
+def retry_one_missing(
+    batch: SpotBatch, groups: list[list[Order]], jobs: dict[str, JobTiming], label: str
+) -> tuple[list[list[Order]], dict[str, JobTiming]]:
+    """Retry at most one missing picture in the one-child setup; larger shards get no retry."""
     for index, children in enumerate(groups, 1):
-        name = f"one-{index:02d}"
+        name = f"{label}-{index:02d}"
         if jobs[name]["state"] == "COMPLETED":
             continue
         kid = children[0]
@@ -123,82 +226,95 @@ def retry_one_missing(batch, groups, jobs):
             batch.image(name, kid["id"]).close()
         except (OSError, ValueError):
             print(f"Retrying {kid['name']}, whose Job stopped before saving a usable picture.")
-            return [children], run_jobs(batch, [children], "one-retry")
+            return [children], run_jobs(batch, [children], f"{label}-retry", parallel=1)
     return [], {}
 
 
-async def review_picture(batch, name, job_id, kid, judge, rubric):
-    child = kid["id"]
-    key = f"{batch.prefix}/{name}/cards/{child}/illustration.png"
-    data = read_object(batch.s3, batch.bucket, key)
-    record = {
-        "id": child,
-        "name": kid["name"],
-        "job_id": job_id,
-        "key": key,
-        "verdict": "MISSING",
-        "tokens_in": 0,
-        "tokens_out": 0,
-    }
-    if data is None:
-        return record
-    try:
-        with Image.open(io.BytesIO(data)) as image:
-            if image.format != "PNG" or image.size != (512, 512) or not data.endswith(PNG_END):
-                raise ValueError("expected a 512 × 512 PNG from the Module 1 worker")
-            image.load()
-    except (OSError, ValueError) as error:
-        return {**record, "verdict": "INVALID", "reasons": [str(error)]}
+def validate_png(data: bytes) -> None:
+    """Decode all pixels and verify the worker's expected PNG dimensions and end marker."""
+    with Image.open(io.BytesIO(data)) as image:
+        if image.format != "PNG" or image.size != IMAGE_SIZE or not data.endswith(PNG_END):
+            width, height = IMAGE_SIZE
+            raise ValueError(f"expected a {width} × {height} PNG from the Module 1 worker")
+        image.load()
 
-    record["image_sha256"] = hashlib.sha256(data).hexdigest()
-    brief = picture_brief(kid)
-    identity = hashlib.sha256(
+
+def review_identity(data: bytes, brief: Brief, rubric: Rubric) -> str:
+    """Key a cached verdict by the identical image, brief, rubric, model and instructions."""
+    return hashlib.sha256(
         data
         + brief.model_dump_json().encode()
         + rubric.model_dump_json().encode()
         + VISION_MODEL.encode()
         + REVIEW_INSTRUCTIONS.encode()
     ).hexdigest()
+
+
+async def judge_or_recover(
+    review: PictureReview, judge: Agent, rubric: Rubric, brief: Brief, png: Path, tracer: Tracer
+) -> None:
+    """Reuse a traced verdict after a crash, or judge the PNG and count all billed tokens."""
+    previous = tracer.events()
+    if previous and previous[-1].verdict:
+        last = previous[-1]
+        review.verdict, review.reasons = last.verdict, last.reasons
+    else:
+        reply = await judge_keyframe(
+            judge, rubric, brief, png, tracer=tracer, attempt=1, price=None, asset_ref=review.key
+        )
+        if reply is None:
+            review.verdict = "UNPARSEABLE"
+            review.reasons = ["No valid verdict after the format retries."]
+        else:
+            review.verdict, review.reasons = reply.verdict, reply.reasons
+            review.criteria = [item.model_dump() for item in reply.criteria]
+            expected = {c.id for c in rubric.criteria if c.scope == "keyframe"}
+            if {c.id for c in reply.criteria} != expected:
+                review.verdict = "WEAK"
+                review.reasons = [
+                    "The reply did not score all four rubric criteria.",
+                    *reply.reasons,
+                ]
+    events = tracer.events()
+    review.tokens_in = sum(e.tokens_in or 0 for e in events)
+    review.tokens_out = sum(e.tokens_out or 0 for e in events)
+
+
+async def review_picture(
+    batch: SpotBatch, name: str, job_id: str, kid: Order, judge: Agent, rubric: Rubric
+) -> dict[str, Any]:
+    """Download and validate one draft, then reuse or save its content-matched review."""
+    child = kid["id"]
+    key = f"{batch.prefix}/{name}/cards/{child}/illustration.png"
+    review = PictureReview(id=child, name=kid["name"], job_id=job_id, key=key)
+    data = read_object(batch.s3, batch.bucket, key)
+    if data is None:
+        return review.model_dump(exclude_none=True)
+    try:
+        validate_png(data)
+    except (OSError, ValueError) as error:
+        review.verdict, review.reasons = "INVALID", [str(error)]
+        return review.model_dump(exclude_none=True)
+
+    review.image_sha256 = hashlib.sha256(data).hexdigest()
+    brief = picture_brief(kid)
+    identity = review_identity(data, brief, rubric)
     folder = batch.folder / "reviews" / name / child
     result_file = folder / f"{identity}.json"
     if result_file.exists():
-        return {**record, **json.loads(result_file.read_text())}
+        return {**review.model_dump(exclude_none=True), **json.loads(result_file.read_text())}
+
     folder.mkdir(parents=True, exist_ok=True)
     png = folder / "illustration.png"
     png.write_bytes(data)
     tracer = Tracer(f"{job_id}-{child}-{identity[:12]}")
-    previous = tracer.events()
-    # A verdict may already be on disk if the notebook closed just before the cache write.
-    last = previous[-1] if previous else None
-    criteria = None
-    if last and last.verdict:
-        verdict, reasons = last.verdict, last.reasons
-    else:
-        reply = await judge_keyframe(
-            judge, rubric, brief, png, tracer=tracer, attempt=1, price=None, asset_ref=key
-        )
-        criteria = [item.model_dump() for item in reply.criteria] if reply else None
-        verdict = reply.verdict if reply else "UNPARSEABLE"
-        reasons = reply.reasons if reply else ["No valid verdict after the format retries."]
-        expected = {c.id for c in rubric.criteria if c.scope == "keyframe"}
-        if reply and {c.id for c in reply.criteria} != expected:
-            verdict = "WEAK"
-            reasons = ["The reply did not score all four rubric criteria.", *reasons]
-    events = tracer.events()
-    result = {
-        **record,
-        "verdict": verdict,
-        "reasons": reasons,
-        "tokens_in": sum(e.tokens_in or 0 for e in events),
-        "tokens_out": sum(e.tokens_out or 0 for e in events),
-    }
-    if criteria is not None:
-        result["criteria"] = criteria
+    await judge_or_recover(review, judge, rubric, brief, png, tracer)
+    result = review.model_dump(exclude_none=True)
     write_json(result_file, result)
     return result
 
 
-def terminal_timing(timing):
+def terminal_timing(timing: JobTiming) -> JobTiming:
     """A failed create operation can timestamp a Spot loss before the worker starts."""
     if timing["finished"] or timing["state"] != "FAILED":
         return timing
@@ -216,7 +332,14 @@ def terminal_timing(timing):
     return timing
 
 
-async def score_arm(batch, groups, label, jobs, judge, rubric):
+async def score_setup(
+    batch: SpotBatch,
+    groups: list[list[Order]],
+    label: str,
+    jobs: dict[str, JobTiming],
+    judge: Agent,
+    rubric: Rubric,
+) -> list[ScoredJob]:
     """Keep incomplete Jobs in the spend and judge every usable PNG they produced."""
     runs = []
     for index, children in enumerate(groups, start=1):
@@ -250,7 +373,8 @@ async def score_arm(batch, groups, label, jobs, judge, rubric):
     return runs
 
 
-def summarize(runs, spot_rate, token_price):
+def summarize(runs: list[ScoredJob], spot_rate: float, token_price: LLMPrice) -> SetupSummary:
+    """Price every attempt in a setup and divide the total cost by its accepted pictures."""
     pictures = [picture for run in runs for picture in run["pictures"]]
     verdicts = Counter(p["verdict"] for p in pictures)
     accepted = verdicts["PASS"]
@@ -264,32 +388,40 @@ def summarize(runs, spot_rate, token_price):
     judge_cost = token_price.cost(tokens_in, tokens_out)
     total = gpu_cost + judge_cost
 
-    def minutes(field):
+    def minutes(field: Literal["startup_and_load_s", "drawing_s"]) -> float | None:
+        """Total measured minutes, or None if a Job stopped before writing its metrics."""
         if any(run[field] is None for run in runs):
             return None
         return sum(run[field] for run in runs) / 60
 
-    return {
-        "jobs": len(runs),
-        "requested": len({p["id"] for p in pictures}),
-        "reviewed": reviewed,
-        "accepted": accepted,
-        "verdicts": dict(verdicts),
-        "pass_rate": accepted / reviewed if reviewed else None,
-        "gpu_hours": elapsed / 3600,
-        "wall_min": (last_finish - first_submit).total_seconds() / 60,
-        "tokens_in": tokens_in,
-        "tokens_out": tokens_out,
-        "startup_and_load_min": minutes("startup_and_load_s"),
-        "drawing_min": minutes("drawing_s"),
-        "gpu_usd": gpu_cost,
-        "judge_usd": judge_cost,
-        "total_usd": total,
-        "usd_per_accepted": total / accepted if accepted else None,
-    }
+    return SetupSummary(
+        jobs=len(runs),
+        requested=len({p["id"] for p in pictures}),
+        reviewed=reviewed,
+        accepted=accepted,
+        verdicts=dict(verdicts),
+        pass_rate=accepted / reviewed if reviewed else None,
+        gpu_hours=elapsed / 3600,
+        wall_min=(last_finish - first_submit).total_seconds() / 60,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        startup_and_load_min=minutes("startup_and_load_s"),
+        drawing_min=minutes("drawing_s"),
+        gpu_usd=gpu_cost,
+        judge_usd=judge_cost,
+        total_usd=total,
+        usd_per_accepted=total / accepted if accepted else None,
+    )
 
 
-def save_comparison(batch, runs, spot_rate, price, rubric):
+def save_comparison(
+    batch: SpotBatch,
+    runs: dict[str, list[ScoredJob]],
+    spot_rate: float,
+    price: LLMPrice,
+    rubric: Rubric,
+) -> dict[str, Any]:
+    """Save the per-Job evidence and per-setup totals under the run's summary.json."""
     report = {
         "run_id": batch.run_id,
         "judge_model": VISION_MODEL,
@@ -298,16 +430,15 @@ def save_comparison(batch, runs, spot_rate, price, rubric):
         "spot_usd_per_hour": spot_rate,
         "judge_usd_per_million": price.model_dump(),
         "runs": runs,
-        "summary": {label: summarize(arm, spot_rate, price) for label, arm in runs.items()},
+        "summary": {
+            label: summarize(setup, spot_rate, price).model_dump() for label, setup in runs.items()
+        },
     }
-    initial_reviews = batch.folder / "initial-review-summary.json"
-    if initial_reviews.exists():
-        report["initial_reviews"] = json.loads(initial_reviews.read_text())
     save_json(batch, "summary.json", report)
     return report
 
 
-def show_examples(kids, batch=None):
+def show_examples(kids: list[Order], batch: SpotBatch | None = None) -> None:
     """Show two children from the first five-child Job."""
     import matplotlib.pyplot as plt
 
@@ -330,26 +461,39 @@ def show_examples(kids, batch=None):
     plt.show()
 
 
-async def record_comparison(bucket, take, groups, *, batch=None):
-    judge = await live_judge()
+async def record_comparison(
+    bucket: str,
+    run_name: str,
+    groups: dict[str, list[list[Order]]],
+    *,
+    batch: SpotBatch | None = None,
+    spot_rate: float,
+    price: LLMPrice,
+    parallel: int,
+) -> tuple[SpotBatch, dict[str, Any]]:
+    """Run the three grouping strategies, judge their outputs and save a comparable report."""
     if batch is None:
-        batch = SpotBatch(bucket, "docker.io/mnrozhkov/santa-worker:v0.1.0", run_id=take)
+        batch = SpotBatch(bucket, WORKER_IMAGE, run_id=run_name)
+        await check_judge_account()
+    judge = await live_judge()
     jobs = {}
     for label in ("five", "one", "all"):
-        jobs[label] = run_jobs(batch, groups[label], label, parallel=5)
+        jobs[label] = run_jobs(batch, groups[label], label, parallel=parallel)
         if label == "one":
-            retry_groups, retry_jobs = retry_one_missing(batch, groups[label], jobs[label])
+            retry_groups, retry_jobs = retry_one_missing(batch, groups[label], jobs[label], label)
 
     rubric = Rubric.from_yaml(RUBRIC_PATH)
-    price = LLMPrice(input_per_m=0.10, output_per_m=0.30)
     runs = {}
     for label in jobs:
-        runs[label] = await score_arm(batch, groups[label], label, jobs[label], judge, rubric)
-    runs["one"].extend(await score_arm(batch, retry_groups, "one-retry", retry_jobs, judge, rubric))
-    return batch, save_comparison(batch, runs, 0.85, price, rubric)
+        runs[label] = await score_setup(batch, groups[label], label, jobs[label], judge, rubric)
+    runs["one"].extend(
+        await score_setup(batch, retry_groups, "one-retry", retry_jobs, judge, rubric)
+    )
+    return batch, save_comparison(batch, runs, spot_rate, price, rubric)
 
 
-def deadline_table(report, deadline_minutes):
+def deadline_table(report: dict[str, Any], deadline_minutes: float) -> Markdown:
+    """Compare generation time to the handoff deadline for distinct, verified drafts."""
     from IPython.display import Markdown
 
     lines = [
@@ -358,15 +502,25 @@ def deadline_table(report, deadline_minutes):
     ]
     for size, label in ((1, "one"), (5, "five"), (25, "all")):
         row = report["summary"][label]
-        ready = row["reviewed"]
+        ready = len(
+            {
+                picture["id"]
+                for job in report["runs"][label]
+                for picture in job["pictures"]
+                if picture.get("image_sha256")
+            }
+        )
         requested = row["requested"]
         on_time = ready == requested and row["wall_min"] <= deadline_minutes
-        lines.append(f"| {size} | {row['jobs']} | {ready}/{requested} | "
-                     f"{row['wall_min']:.1f} min | {'Yes' if on_time else 'No'} |")
+        lines.append(
+            f"| {size} | {row['jobs']} | {ready}/{requested} | "
+            f"{row['wall_min']:.1f} min | {'Yes' if on_time else 'No'} |"
+        )
     return Markdown("\n".join(lines))
 
 
-def comparison_table(report):
+def comparison_table(report: dict[str, Any]) -> Markdown:
+    """Render the timings, verdicts and price per accepted picture side by side."""
     from IPython.display import Markdown
 
     fields = [
