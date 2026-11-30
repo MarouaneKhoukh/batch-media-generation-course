@@ -85,11 +85,10 @@ How many items that were done before the kill were regenerated after the resume?
 
 ### Question 7
 
-Which 3.3 setting gave you the lowest cost per accepted asset?
+Which batching setup gave you the lowest cost per accepted asset on your homework run?
 
 - One record per Job
-- Five records per Job, one model load
-- All 25 records in one Job, one model load
+- Several records per Job, one model load each
 - Other
 
 ### Question 8

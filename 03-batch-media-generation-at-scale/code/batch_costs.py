@@ -19,7 +19,6 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from batch_jobs import (
     IMAGE_SIZE,
     PNG_END,
-    WORKER_IMAGE,
     Order,
     SpotBatch,
     cli,
@@ -462,22 +461,20 @@ def show_examples(kids: list[Order], batch: SpotBatch | None = None) -> None:
 
 
 async def record_comparison(
-    bucket: str,
-    run_name: str,
+    batch: SpotBatch,
     groups: dict[str, list[list[Order]]],
     *,
-    batch: SpotBatch | None = None,
     spot_rate: float,
     price: LLMPrice,
     parallel: int,
 ) -> tuple[SpotBatch, dict[str, Any]]:
     """Run the three grouping strategies, judge their outputs and save a comparable report."""
-    if batch is None:
-        batch = SpotBatch(bucket, WORKER_IMAGE, run_id=run_name)
     batch.check_summary("3.3")
     await check_judge_account()
     judge = await live_judge()
     jobs = {}
+    retry_groups: list[list[Order]] = []
+    retry_jobs: dict[str, JobTiming] = {}
     for label in ("five", "one", "all"):
         jobs[label] = run_jobs(batch, groups[label], label, parallel=parallel)
         if label == "one":

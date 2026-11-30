@@ -89,19 +89,14 @@ class SpotBatch:
         self.profile = cli("profile", "current")
         self.project = cli("config", "get", "parent-id")
         self.subnet = os.getenv("NEBIUS_SUBNET_ID")
-        info = json.loads(
-            cli(
-                "storage",
-                "bucket",
-                "get-by-name",
-                "--name",
-                bucket,
-                "--parent-id",
-                self.project,
-                "--format",
-                "json",
-            )
-        )
+        # fmt: off
+        info = json.loads(cli(
+            "storage", "bucket", "get-by-name",
+            "--name", bucket,
+            "--parent-id", self.project,
+            "--format", "json",
+        ))
+        # fmt: on
         self.region = info["status"]["region"]
         self.bucket_id = info["metadata"]["id"]
         self.bucket = bucket
@@ -124,7 +119,7 @@ class SpotBatch:
             run_id = os.getenv("COURSE_RUN_ID") or active.read_text().strip()
         self.run_id = run_id
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,35}[a-z0-9]", self.run_id):
-            raise ValueError("Use 2–37 lowercase letters, digits or hyphens for COURSE_RUN_ID.")
+            raise ValueError("Use 2–37 lowercase letters, digits or hyphens for the run name.")
         self.folder = home / self.run_id
         self.folder.mkdir(exist_ok=True)
         self.prefix = f"runs/03-batch-media-generation-at-scale/{self.run_id}"
@@ -174,37 +169,25 @@ class SpotBatch:
             f"--step text --step illustration --out /data/{self.prefix}/{label} "
             f"--region {self.region} --platform {PLATFORM} --preset {PRESET} --billing preemptible"
         )
+        # fmt: off
         request = [
-            "ai",
-            "job",
-            "create",
-            "--parent-id",
-            self.project,
-            "--name",
-            f"{self.run_id}-{label}",
-            "--image",
-            self.worker,
-            "--container-command",
-            "python",
-            "--args",
-            worker_args,
-            "--platform",
-            PLATFORM,
-            "--preset",
-            PRESET,
+            "ai", "job", "create",
+            "--parent-id", self.project,
+            "--name", f"{self.run_id}-{label}",
+            "--image", self.worker,
+            "--container-command", "python",
+            "--args", worker_args,
+            "--platform", PLATFORM,
+            "--preset", PRESET,
             "--preemptible",
             "--follows-spot-price",
-            "--disk-size",
-            DISK_SIZE,
-            "--timeout",
-            JOB_TIMEOUT,
-            "--restart-policy",
-            "never",
-            "--inject-file",
-            f"{shard}:/inputs/kids.csv",
-            "--volume",
-            f"{self.bucket_id}:/data:rw",
+            "--disk-size", DISK_SIZE,
+            "--timeout", JOB_TIMEOUT,
+            "--restart-policy", "never",
+            "--inject-file", f"{shard}:/inputs/kids.csv",
+            "--volume", f"{self.bucket_id}:/data:rw",
         ]
+        # fmt: on
         for local, remote in extra_files:
             request.extend(["--inject-file", f"{local}:{remote}"])
         if self.subnet:
@@ -251,19 +234,14 @@ def submit_once(request: list[str], receipt: Path) -> str:
         # A prior submission might have reached Nebius before its ID was saved.
         # If lookup fails, leave the receipt in place for manual reconciliation.
         project = request[request.index("--parent-id") + 1]
-        job = json.loads(
-            cli(
-                "ai",
-                "job",
-                "get-by-name",
-                "--name",
-                name,
-                "--parent-id",
-                project,
-                "--format",
-                "json",
-            )
-        )
+        # fmt: off
+        job = json.loads(cli(
+            "ai", "job", "get-by-name",
+            "--name", name,
+            "--parent-id", project,
+            "--format", "json",
+        ))
+        # fmt: on
         job_id = job["metadata"]["id"]
     else:
         command = [*request, "--async", "--format", "json"]

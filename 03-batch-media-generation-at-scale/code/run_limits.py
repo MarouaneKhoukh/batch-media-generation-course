@@ -24,7 +24,6 @@ from batch_costs import (
 from batch_jobs import TERMINAL, Order, SpotBatch, read_object
 from limits_models import (
     DEFAULT_CHECKPOINT_SIZE,
-    DEFAULT_ORDER_COUNT,
     Limits,
     LimitsSummary,
     RunConfig,
@@ -43,19 +42,15 @@ def validate_order(order: Order) -> None:
 
 
 def check_inputs(
-    orders: list[Order], order_count: int, checkpoint_size: int, limits: Limits, price: LLMPrice
+    orders: list[Order], checkpoint_size: int, limits: Limits, price: LLMPrice
 ) -> None:
     """Check every order and limit before reserving a run name or submitting a Job."""
     for order in orders:
         validate_order(order)
-    if (
-        order_count < 1
-        or len(orders) != order_count
-        or len({o["id"] for o in orders}) != order_count
-    ):
-        raise ValueError(
-            f"Supply exactly {order_count} distinct orders and a positive order count."
-        )
+    if not orders:
+        raise ValueError("Supply at least one order.")
+    if len({order["id"] for order in orders}) != len(orders):
+        raise ValueError("Each order must have a unique ID.")
     if checkpoint_size < 1:
         raise ValueError("Use at least one picture per checkpoint.")
     if not all(
@@ -83,7 +78,7 @@ def matching_config(
         config.orders != orders
         or config.limits != limits
         or config.checkpoint_size != size
-        or config.judge_usd_per_million not in (None, price)
+        or config.judge_usd_per_million != price
     ):
         raise ValueError("Different orders, checkpoint size or limits. Please use a new run name.")
     return config
@@ -106,13 +101,9 @@ def finished_run(
     ):
         raise ValueError("Different limits, prices or queue size. Please use a new run name.")
     manifest = stored(batch, "manifest.json")
-    local_config = batch.folder / "limits.json"
-    if manifest is None and local_config.exists():
-        manifest = local_config.read_bytes()
-    if manifest is not None:
-        matching_config(manifest, orders, limits, size, price)
-    elif size != DEFAULT_CHECKPOINT_SIZE:
-        raise ValueError("Cannot verify the saved checkpoint size. Please use a new run name.")
+    if manifest is None:
+        raise ValueError("The saved run is missing its manifest. Please use a new run name.")
+    matching_config(manifest, orders, limits, size, price)
     print("Reusing the finished run", batch.run_id)
     if report.get("error"):
         print(report["error"])
@@ -349,7 +340,6 @@ async def run_with_limits(
     spot_rate: float,
     price: LLMPrice,
     *,
-    order_count: int = DEFAULT_ORDER_COUNT,
     checkpoint_size: int = DEFAULT_CHECKPOINT_SIZE,
 ) -> dict[str, Any]:
     """Run one Spot worker under budget, wall-clock and acceptance limits."""
@@ -359,11 +349,11 @@ async def run_with_limits(
         min_acceptance=min_acceptance,
         spot_rate=spot_rate,
     )
-    check_inputs(orders, order_count, checkpoint_size, limits, price)
+    check_inputs(orders, checkpoint_size, limits, price)
     report = finished_run(batch, orders, limits, checkpoint_size, price)
     if report is not None:
         return report
-    check_budget(order_count, limits)
+    check_budget(len(orders), limits)
     await check_judge_account()
     judge = await live_judge()
     rubric = Rubric.from_yaml(RUBRIC_PATH)

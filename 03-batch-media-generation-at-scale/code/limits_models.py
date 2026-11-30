@@ -6,7 +6,6 @@ from batch_costs import PictureReview
 from batch_jobs import Order
 from module2 import LLMPrice
 
-DEFAULT_ORDER_COUNT = 25
 DEFAULT_CHECKPOINT_SIZE = 5
 
 
@@ -26,7 +25,7 @@ class RunConfig(BaseModel):
     limits: Limits
     worker_deadline: float
     checkpoint_size: int = DEFAULT_CHECKPOINT_SIZE
-    judge_usd_per_million: LLMPrice | None = None  # Older manifests omit judge prices.
+    judge_usd_per_million: LLMPrice
 
 
 class LimitsSummary(BaseModel):

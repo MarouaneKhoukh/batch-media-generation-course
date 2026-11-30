@@ -52,12 +52,6 @@ def submit_pausing_worker(
         raise ValueError("Pause after at least one picture and before the batch finishes.")
     # Rerunning a cell can reuse a worker already paused at its original count.
     checkpoint = batch.folder / f"{label}-pause.txt"
-    receipt = batch.folder / f"{label}-job.json"
-    if receipt.exists() and not checkpoint.exists():
-        # Older receipts didn't record the pause point. Don't wait on an unknown target.
-        job_id = json.loads(receipt.read_text()).get("job_id")
-        if not job_id or job_info(job_id)["status"]["state"] not in TERMINAL:
-            raise ValueError("Check or cancel the previous Job before starting with a new run name.")
     try:
         with checkpoint.open("x") as stream:
             stream.write(str(pause_after))
@@ -193,18 +187,13 @@ def finished_time(
     if status.get("finished_at"):
         return datetime.fromisoformat(status["finished_at"])
     if status["state"] in {"CANCELLED", "CANCELED"}:
-        ops = json.loads(
-            cli(
-                "ai",
-                "job",
-                "operation",
-                "list",
-                "--resource-id",
-                job["metadata"]["id"],
-                "--format",
-                "json",
-            )
-        )
+        # fmt: off
+        ops = json.loads(cli(
+            "ai", "job", "operation", "list",
+            "--resource-id", job["metadata"]["id"],
+            "--format", "json",
+        ))
+        # fmt: on
         for op in ops.get("operations", []):
             if op["description"].lower() == "cancel job" and op.get("finished_at"):
                 return datetime.fromisoformat(op["finished_at"])
