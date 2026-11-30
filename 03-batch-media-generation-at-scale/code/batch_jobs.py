@@ -129,6 +129,22 @@ class SpotBatch:
         self.folder.mkdir(exist_ok=True)
         self.prefix = f"runs/03-batch-media-generation-at-scale/{self.run_id}"
 
+    def check_summary(self, lesson: str) -> None:
+        """Reject a run name whose saved summary belongs to another lesson."""
+        identifiers = {
+            "3.1": {"records", "worker_windows"},
+            "3.2": {"drawn_on_resume", "regenerated_count"},
+            "3.3": {"runs", "judge_usd_per_million"},
+            "3.4": {"limits", "stop_reason"},
+        }
+        raw = read_object(self.s3, self.bucket, f"{self.prefix}/summary.json")
+        if raw is not None:
+            report = json.loads(raw)
+            if not isinstance(report, dict) or not identifiers[lesson].issubset(report):
+                raise ValueError(
+                    f"This summary is not from lesson {lesson}. Please use a new run name."
+                )
+
     def show_account(self) -> None:
         """Show the routing information used by this kernel. No Job is submitted."""
         print("Nebius CLI profile:", self.profile)

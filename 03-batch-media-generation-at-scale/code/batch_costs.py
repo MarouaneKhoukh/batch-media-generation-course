@@ -474,7 +474,8 @@ async def record_comparison(
     """Run the three grouping strategies, judge their outputs and save a comparable report."""
     if batch is None:
         batch = SpotBatch(bucket, WORKER_IMAGE, run_id=run_name)
-        await check_judge_account()
+    batch.check_summary("3.3")
+    await check_judge_account()
     judge = await live_judge()
     jobs = {}
     for label in ("five", "one", "all"):

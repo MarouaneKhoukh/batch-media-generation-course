@@ -50,6 +50,22 @@ def submit_pausing_worker(
     """Submit a worker that waits for cancellation after the requested picture."""
     if not 0 < pause_after < len(children):
         raise ValueError("Pause after at least one picture and before the batch finishes.")
+    # Rerunning a cell can reuse a worker already paused at its original count.
+    checkpoint = batch.folder / f"{label}-pause.txt"
+    receipt = batch.folder / f"{label}-job.json"
+    if receipt.exists() and not checkpoint.exists():
+        # Older receipts didn't record the pause point. Don't wait on an unknown target.
+        job_id = json.loads(receipt.read_text()).get("job_id")
+        if not job_id or job_info(job_id)["status"]["state"] not in TERMINAL:
+            raise ValueError("Check or cancel the previous Job before starting with a new run name.")
+    try:
+        with checkpoint.open("x") as stream:
+            stream.write(str(pause_after))
+    except FileExistsError:
+        if checkpoint.read_text() != str(pause_after):
+            raise ValueError(
+                "This Job has a different pause point. Check or cancel the existing Job, then use a new run name."
+            ) from None
     command = f"/app/pause_worker.py /inputs/kids.csv /data/{batch.prefix}/{label} {pause_after} {len(children)}"
     script = Path(__file__).with_name("pause_worker.py")
     return batch.submit(

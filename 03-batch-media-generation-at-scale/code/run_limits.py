@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import time
+import traceback
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from batch_costs import (
     RUBRIC_PATH,
     VISION_MODEL,
     PictureReview,
+    check_judge_account,
     live_judge,
     review_picture,
     write_json,
@@ -95,6 +97,8 @@ def finished_run(
     if data is None:
         return None
     report = json.loads(data)
+    if not isinstance(report, dict) or not {"limits", "stop_reason", "queued"} <= report.keys():
+        raise ValueError("This summary belongs to another lesson. Please use a new run name.")
     if (
         report["limits"] != limits.model_dump()
         or report["queued"] != len(orders)
@@ -360,6 +364,7 @@ async def run_with_limits(
     if report is not None:
         return report
     check_budget(order_count, limits)
+    await check_judge_account()
     judge = await live_judge()
     rubric = Rubric.from_yaml(RUBRIC_PATH)
     config = reserve_run(batch, orders, limits, checkpoint_size, price)
@@ -384,7 +389,8 @@ async def run_with_limits(
             reason = "job_timeout"
         else:
             reason = "controller_error"
-            error = type(exc).__name__
+            error = traceback.format_exc()
+            traceback.print_exc()
         cancel_and_wait(job_id, LABEL)
     except BaseException:
         cancel_and_wait(job_id, LABEL)

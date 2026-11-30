@@ -42,7 +42,7 @@ uv run jupyter lab
 
 In JupyterLab, open a notebook under `03-batch-media-generation-at-scale/code/`. For live work, choose a distinct run name for each lesson. You can set `COURSE_RUN_ID` in the terminal before launching JupyterLab. Reuse a name when resuming that same run. Use a new name for a fresh paid run.
 
-Run **Check your account** by itself. Read the project, bucket, region, storage credential source and subnet on screen. Lessons 3.3 and 3.4 also check judge model access and show where the key came from. Those checks read account information without submitting a Job or buying a review. Bucket access and model access alone do not verify GPU capacity or identify the owner of a Token Factory key. When the selections match, run the next live cell. The saved recording modes in 3.3 and 3.4 work offline.
+Run the initial setup cells through **Check your account** before submitting work. Read the project, bucket, region, storage credential source and subnet on screen. Lessons 3.3 and 3.4 also check judge model access and show where the key came from. Those checks read account information without submitting a Job or buying a review. Bucket access and model access alone do not verify GPU capacity or identify the owner of a Token Factory key. When the selections match, run the next live cell. The saved recording modes in 3.3 and 3.4 work offline.
 
 ## What you will learn
 
