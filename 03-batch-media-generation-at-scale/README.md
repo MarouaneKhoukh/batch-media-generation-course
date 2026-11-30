@@ -4,21 +4,15 @@
 
 # Module 3: Batch Media Generation at Scale
 
-Welcome to Module 3 of Production AI Agents for Generative Media! This week we make it scale: run the same generation for every record over parallel Jobs, survive an interrupted Spot run without paying twice, lower the cost of usable outputs, and stop the run when it breaks a spending or quality limit.
+In Module 1 you ran a worker over a list. In Module 2 you reviewed its pictures. Now split 25 orders across Spot GPUs, recover after an interruption, measure what each accepted picture costs, and decide when the worker should stop.
 
-Run → Recover → Optimize → Control
-
-> [!NOTE]
-> **Updated 13 Nov 2026.** This lesson plan replaces the earlier outline. Lessons may still change before the module starts.
-
-> [!NOTE]
-> This module builds on Module 1 and Module 2: Jobs, the Object Storage bucket and the cost terms from [1.4](../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md) and [1.5](../01-consistent-media-generation-on-serverless-gpus/05-measuring-costs.md), tickets from [2.4](../02-multi-agent-media-workflows/04-long-running-tools.md) and the judge and rubric v1 from [2.5](../02-multi-agent-media-workflows/05-judge-loop.md).
+The lessons build on the CLI and bucket from [1.4](../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md), the cost formulas from [1.5](../01-consistent-media-generation-on-serverless-gpus/05-measuring-costs.md), the tickets from [2.4](../02-multi-agent-media-workflows/04-long-running-tools.md), and the judge and rubric from [2.5](../02-multi-agent-media-workflows/05-judge-loop.md).
 
 > [!IMPORTANT]
-> Parallel Jobs need quota. Serverless AI Jobs count toward Compute quotas: one VM, one disk and one allocation per running Job, plus GPUs for regular VMs. A new account starts with 2 regular and 2 preemptible VMs per region. Homework 3 runs 10 Jobs in parallel, so request an increase to at least 10 preemptible VMs, 10 disks and the matching allocations before the homework week. How to check and increase quotas: [3.1](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once).
+> A new account starts with two regular and two preemptible VMs per region. Homework 3 runs ten Spot Jobs in parallel, so check that you have ten available preemptible VMs, disks and their matching allocations before the homework week. [How to check and increase quota](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
 
 > [!WARNING]
-> Cancel your Jobs (`nebius ai job cancel <job_ID>`) and stop your Endpoints when you finish the module to avoid charges. Set a `--timeout` on every Job and a `budget_usd` on every run. Use 25 records in the lessons. For homework, process all 200 and generate videos for 25.
+> If you stop a notebook early, cancel any active Jobs with `nebius ai job cancel <job_ID>` and stop any Endpoints you started. Each lesson Job has a timeout. Lesson 3.4 adds a spending limit before submission and checks it again during the run.
 
 * Video Link (Coming Soon)
 * Slides (Coming Soon)
@@ -37,19 +31,16 @@ JupyterLab and VS Code run Python on your laptop. A live notebook submits Jobs t
 | Object Storage (3.1–3.4) | Create your course bucket in that project. Set up S3-compatible access keys with read/write access to that bucket for the notebook. The Job also needs permission to mount it. Follow the [Module 1 setup](../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md#set-up-the-cli-and-the-bucket). |
 | Picture reviews (3.3–3.4) | Set your own Token Factory `NEBIUS_API_KEY` as in [Module 2](../02-multi-agent-media-workflows/README.md). The judge reads Module 2’s local `code/.env` first, then the kernel environment. A saved key from another account takes precedence over a new environment variable. |
 
-**When switching accounts for a recording**, start a new terminal. For example, create a CLI profile with `nebius profile create filming`, complete sign-in with the filming account, then run `nebius profile activate filming`. Compare `nebius config get parent-id` with the project ID in that account’s console. Set up the filming account’s storage credentials with `aws configure --profile filming` and replace the Module 2 judge key locally. Keep credentials off screen.
-
-From the **course repository root**, start a fresh JupyterLab server so the kernel inherits your selections:
+Use the default AWS profile configured in Module 1. From the course repository root, start JupyterLab:
 
 ```bash
-unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN NEBIUS_SUBNET_ID
-export AWS_PROFILE=filming
 export BUCKET="your-course-bucket"
-# If your project requires a subnet, set NEBIUS_SUBNET_ID to its own subnet ID.
+# If your project has multiple subnets, set NEBIUS_SUBNET_ID to your subnet ID.
 uv sync --extra notebooks
-cd 03-batch-media-generation-at-scale/code
-../../.venv/bin/jupyter-lab
+uv run jupyter lab
 ```
+
+In JupyterLab, open a notebook under `03-batch-media-generation-at-scale/code/`. For live work, choose a distinct run name for each lesson. You can set `COURSE_RUN_ID` in the terminal before launching JupyterLab. Reuse a name when resuming that same run. Use a new name for a fresh paid run.
 
 Run **Check your account** by itself. Read the project, bucket, region, storage credential source and subnet on screen. Lessons 3.3 and 3.4 also check judge model access and show where the key came from. Those checks read account information without submitting a Job or buying a review. Bucket access and model access alone do not verify GPU capacity or identify the owner of a Token Factory key. When the selections match, run the next live cell. The saved recording modes in 3.3 and 3.4 work offline.
 
@@ -62,7 +53,18 @@ By the end of this module, you will be able to:
 * Measure startup and generation costs, compare one record per Job with several records sharing one model load, and pick the configuration with the lowest cost per usable output at your quality bar
 * Set a spending limit, timeouts and a minimum acceptance rate, check that the run stops when a limit is breached, and report completion, failures, quality and cost
 
-Default path for the whole module: [Sana](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-sana/README.md) on L40S for images, [Kokoro-82M](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-kokoro-82m/README.md) for voice and [Wan2.2-I2V-A14B](https://github.com/nebius/serverless-ai-cookbook/blob/main/templates/endpoint-wan22-i2v-a14b/README.md) on H100 for the video sample. The lessons use the first 25 children from the [Module 1 dataset](../01-consistent-media-generation-on-serverless-gpus/assets/kids.csv), which includes their illustration prompts. For homework, use all 200 records in [`examples/mediafactory/data/kids.csv`](../examples/mediafactory/data/kids.csv). Every run writes `events.jsonl`, `metrics.json` and `summary.json` to its run folder in the bucket.
+The lesson workers use Sana on a Spot H100 (`gpu-h100-sxm`). They run the text and illustration steps on the first 25 rows of the [prepared Module 1 dataset](../01-consistent-media-generation-on-serverless-gpus/assets/kids.csv). Each live notebook writes its own `summary.json` under `runs/03-batch-media-generation-at-scale/<run-name>/` in the bucket and in its local run folder. The standard Module 1 worker writes per-step timings to `metrics_batch.json` when it finishes. The custom 3.4 worker reports progress through checkpoint files. The judge writes live traces under Module 2’s `code/runs/`.
+
+## Live run costs
+
+The 3.3 and 3.4 notebooks start in free offline replay mode. The following live estimates cover GPU time and, where applicable, review tokens. Check current rates for your region before starting a fresh run. [Spot prices](https://docs.nebius.com/signup-billing/spot-prices) · [Compute prices](https://docs.nebius.com/compute/resources/pricing)
+
+| Lesson | Live work | Estimated cost |
+|---|---|---|
+| 3.1 | Emma’s Job followed by two parallel Jobs | TODO(author): supply the measured wall time and estimated cost of the 3.1 live run. |
+| 3.2 | One interrupted Job and one recovery Job | TODO(author): supply the measured wall time and estimated cost of the 3.2 live run. |
+| 3.3 | 31 planned Jobs plus one recovery in the recording | About $3.03. [Recorded comparison](assets/batch-costs/recording.json) |
+| 3.4 | One Job supervised at five-picture checkpoints | About $0.10. [Recorded run](assets/run-limits/recording.json) |
 
 ## Lessons
 
@@ -73,40 +75,17 @@ Default path for the whole module: [Sana](https://github.com/nebius/serverless-a
 
 ## Homework 3: Factory Scale Challenge
 
-Scale the Personalized Media Factory to all 200 records in `kids.csv` over 10 Jobs in parallel: card text, image and voice for every record, video for a fixed-seed sample of 25 records. Use Spot Jobs, your 3.3 configuration and the 3.4 limits, and survive at least one interruption → resume.
+### From the lessons to the homework
 
-* Before you start: a quota of at least 10 preemptible VMs (see the note at the top)
-* Submit your `summary.json`: records, Jobs, completed, dead-lettered, total cost, cost per accepted asset, saved vs on-demand, p50 and p95 time per asset, judge pass rate, and the resume proof (records done before the interruption, records regenerated after it)
+The lessons run text and illustration, using two to five Jobs at a time in the parallel examples. Homework 3 scales to 200 records, peaks at ten parallel Spot Jobs, and adds voice for everyone and video for a fixed-seed sample of 25. Check the [quota requirements](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once) before the homework week.
 
-Questions and submission: [homework.md](../cohorts/2026/homework/03-batch-media-generation-at-scale/homework.md).
+The [homework CSV](../examples/mediafactory/data/kids.csv) contains only `id,name,age,wishlist`. The lesson worker requires `wish`, `greeting` and `prompt` too. Generate these fields from your Homework 1 creative idea for each row before submitting Jobs. Add `--step greeting` for Kokoro voice and run `--step clip` for the sampled IDs using their saved illustrations. Divide the prepared records into disjoint groups and allow ten Jobs to run concurrently.
+
+Choose and justify your own minimum acceptance rate. In 3.3, the judge passed only 12 of 25 pictures. Copying the 70% floor stops the recorded 3.4 run after five. Submit one homework `summary.json` covering all attempts, including your costs, per-image timings, judge pass rate and proof of resume. The [homework instructions and summary template](../cohorts/2026/homework/03-batch-media-generation-at-scale/homework.md#summaryjson-template) define the fields and how to compute them.
 
 ## Capstone Step
 
 Run your own records through your capstone pipeline on 100 records (10 for video) with one interruption → resume. Keep `summary.json`: it is your capstone cost report. See [projects](../projects).
-
-## Module structure (proposed)
-
-One page per lesson at the module root, all code flat in `code/`, images in `images/`.
-
-```text
-03-batch-media-generation-at-scale/
-├── README.md                       # lessons index
-├── 01-batch-jobs.md
-├── 02-spot-and-interruption.md
-├── 03-optimizing-cost.md
-├── 04-run-limits.md
-├── images/
-└── code/                           # lesson code, filled in as each lesson is built
-```
-
-Shared records at the repo root:
-
-```text
-examples/mediafactory/data/
-├── kids.csv                        # 200 records. Homework 3 and 100-record lessons (first 100)
-├── kids_10.csv                     # first 10 rows of kids.csv
-└── kids_bad.csv                    # bad records for 3.4
-```
 
 # Community Notes
 

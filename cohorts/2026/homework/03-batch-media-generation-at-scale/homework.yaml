@@ -52,7 +52,7 @@ questions:
     id: q7
     type: free_form
     answer_type: any
-    prompt: "Which 3.3 setting gave you the lowest cost per accepted asset? Options: One record per Job, Several records per model load, more than one model load per Job, All records in a Job share one model load, Other."
+    prompt: "Which 3.3 setting gave you the lowest cost per accepted asset? Options: One record per Job / Five records per Job, one model load / All 25 records in one Job, one model load / Other."
     points: 1
   - content_id: fcd687ad-47f8-4ecb-8915-9a095d179e77
     id: q8

@@ -4,36 +4,53 @@ next_url: 04-run-limits.md
 ---
 # 3.3 Reducing Media Generation Costs
 
-## How many GPUs would you book?
+A print shop has 25 storybook orders at 9:00. The review team wants all 25 drafts by 9:10. Would you put one child, five children or the whole class on each GPU? In the [cost notebook](code/nb-batch-costs.ipynb) you build a comparison that answers two questions in order. Which setups made the draft handoff? Of those, which spent the least per picture the judge accepted? You're done when you can defend a choice with a time, a PASS count and a cost per PASS.
 
-At 9:00, a print shop has 25 storybook orders waiting. The review team needs a draft for every order by 9:10. You have up to five Spot GPUs. Which setup meets the handoff and gives you the lowest cost per picture the team can approve?
+**Time and cost.** Leave `LIVE = False` to replay all three setups offline for free. A fresh live comparison schedules **31 paid Spot H100 Jobs**, plus at most one recovery Job. The recording used that extra Job. About 59 minutes elapsed from the first submission to the last Job finish, with judging afterward. The estimated GPU and judge cost was **$3.03** ($3.0287). Separate judge-format tests cost $0.0115. The estimates exclude disks, storage and discounts. [Recorded Jobs, timings and token counts](assets/batch-costs/recording.json)
 
-Open the [lesson notebook](code/nb-batch-costs.ipynb) in local Jupyter. Leave `LIVE = False` for the video. The pictures, timings and verdicts come from the saved Spot runs.
+The recorded parallelism was **five**. A new account’s quota is two preemptible VMs per region. Before running live, set the notebook’s `parallel` variable to your available slots or request enough quota to repeat the five-GPU comparison. Changing concurrency changes the deadline result. [How to check quota](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
 
-## Recording walkthrough
+## What does each Job get?
 
-| On screen | What to say |
-|---|---|
-| **1. Open the order queue.** Show the ten-minute deadline, then Emma’s and Sofia’s orders. | “It’s nine o’clock. Emma ordered a telescope and Sofia ordered a paint set. We have 23 more orders behind them. At ten past nine, the reviewer needs 25 pictures on the desk. How many GPUs would you book?” |
-| **2. Split the same list three ways.** Run the cell that prints 25 × 1, 5 × 5 and 1 × 25. Pause before revealing the timings. | “One Job means one GPU loads our Module 1 model. We can give it Emma alone, Emma and four classmates, or the whole class. Each child still gets their own picture. With five GPUs available, which plan do you think will make the handoff?” |
-| **3. Reveal the handoff table.** Point to the one-child row, then the two rows near seven minutes. | “One child per Job took 44 minutes. Spot stopped Viktor’s worker, so we used the recovery from 3.2 and counted the extra Job. Five Jobs of five took 7.2 minutes. One Job drawing all 25 took 7.1. Both had all the drafts ready by ten past.” |
-| **4. Show the pictures before running the verdict cell.** Let viewers look for each gift. | “I can see Emma’s telescope. Can you find Sofia’s paint set? There’s a tree on an open book. Let’s see what our Module 2 judge says. Emma passes. Sofia needs another attempt. We paid to draw and review both.” |
-| **5. Read the cost table and make the call.** Point to accepted pictures, dollars per accepted picture, then startup and drawing time. | “The same 12 pictures passed in every setup. Five Jobs cost about 48 cents altogether. Divide that by 12 and we paid four cents per keeper. One Job cost about ten cents altogether, or less than a cent per keeper. It spent six and a half minutes getting ready and just 25 seconds drawing. For this queue, I’d book one GPU.” |
-| **6. Close on the remaining orders.** Show the final cell. | “We made the draft handoff. We have 12 pictures we can send and 13 orders that still need work. I’d look at what the judge flagged before spending money on another run.” |
+Each worker starts on a fresh VM, loads Sana and draws one picture per row. All three setups use the same 25 rows and prompts. The notebook changes the size of the list assigned to each worker:
 
-## Recorded decision
+```python
+groups = {
+    "one": costs.split_kids(kids, 1),
+    "five": costs.split_kids(kids, 5),
+    "all": [kids],
+}
+```
 
-| Orders per Job | Jobs used | Drafts ready in 10 min? | Judge PASS | Estimated cost per PASS |
-|---:|---:|---|---:|---:|
-| 1 | 26 including recovery | No · 44.4 min | 12/25 | 20.34¢ |
-| 5 | 5 | Yes · 7.2 min | 12/25 | 4.02¢ |
-| 25 | 1 | Yes · 7.1 min | 12/25 | 0.87¢ |
+In the one-child setup, five Jobs start together. The controller waits for **all five** to finish before it submits the next group. That repeats across five groups, and each of the 25 Jobs pays its own startup and load time. A single slow Job holds back the next group. Viktor’s Job stopped before it saved a usable picture, so the recovery Job adds time and cost as well. This notebook retries **at most one missing picture in the one-child setup only**. The five-child and 25-child setups report missing pictures without automatically retrying them.
 
-The ten-minute cutoff is a teaching scenario. Generation time runs from first Job submission to last Job finish. The judge evaluated saved drafts separately. Each child’s PNG was byte-identical across the three runs. One recording gives us a choice for this queue. A tighter delivery promise or a different workload needs its own timings.
+| Children per Job | Jobs used | Last Job finished | Pictures accepted | USD per accepted picture |
+|---:|---:|---:|---:|---:|
+| 1 | 26 with recovery | 44.4 min | 12/25 | $0.2034 |
+| 5 | 5 | 7.2 min | 12/25 | $0.0402 |
+| 25 | 1 | 7.1 min | 12/25 | $0.0087 |
 
-Cost per PASS includes estimated GPU and judge spend across all attempts. The comparison cost $3.0287 at the recording’s rates. Testing the judge’s reply format beforehand added $0.0115. The notebook includes live-run setup, the model and rates, and the full breakdown. [Recorded timings and verdicts](assets/batch-costs/recording.json)
+The deadline clock runs from the first submission to the last Job finish within each setup. Simultaneous Jobs overlap on that clock, but each contributes its full lifetime to GPU spend. The judge reviews the saved pictures separately. Both five children per Job and 25 children per Job met the ten-minute draft deadline.
 
-Before picking a batch size for Homework 3, try a six-minute cutoff on the recording. None of these setups demonstrated that handoff.
+## Most of the time went into getting ready
+
+Look at the 25-child row. The Job spent **6.6 minutes on startup and model load**, then **about 25 seconds drawing all 25 pictures**. Five warm GPUs shorten each worker’s drawing list, but starting five copies of Sana costs more and scarcely changes the handoff time here.
+
+Module 1’s full card worker illustrates two other costs you could change. Downloading weights on every fresh Job makes the GPU wait for the network. One experiment would be to stage a pinned copy of the weights on persistent storage near the workers, then time the read and load on a fresh Job, including storage cost. Hardware per step matters too. Preparing text can run on a CPU, while the video step needs enough GPU memory for Wan. Separating those steps can free the larger GPU sooner, at the price of another startup and a transfer of intermediate files. This comparison measures batch size only. [Module 1.4, “What this lesson leaves out”](../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md#what-this-lesson-leaves-out)
+
+## What does a picture you can send cost?
+
+Inspect Emma’s telescope and Sofia’s paint-set order before revealing the verdicts. The judge checks each picture against the order using the Module 2 rubric. Emma passes and Sofia receives `RETRY`. Both drawings and both reviews go into the numerator. Only PASS pictures go into the denominator:
+
+```python
+cost_per_pass = (gpu_usd + judge_usd) / accepted if accepted else None
+```
+
+For the five-Job setup, about $0.4830 divided by 12 gives $0.0402 per PASS. One Job for the whole class used about $0.1047, or $0.0087 per PASS. The same 12 children’s pictures passed in each setup. One GPU therefore met the draft deadline at the lowest measured cost per accepted image. Thirteen orders still need another decision before delivery. The judge’s traces for live reviews are written under Module 2’s `code/runs/`. [Recorded breakdown](assets/batch-costs/recording.json) · [Module 2 judge and rubric](../02-multi-agent-media-workflows/05-judge-loop.md)
+
+## Practice: change the deadline
+
+Leave replay enabled, change `deadline_minutes` from 10 to 6, and rerun the deadline table. Which setup has demonstrated it can satisfy this new handoff? Use the 25-child startup and drawing times to explain which part of the Job you would investigate before renting more GPUs.
 
 <!-- nav:start -->
 [← Previous: 3.2 Spot GPUs and Surviving Interruptions](02-spot-and-interruption.md) · [Next: 3.4 Keeping Batch Runs Within Limits →](04-run-limits.md)

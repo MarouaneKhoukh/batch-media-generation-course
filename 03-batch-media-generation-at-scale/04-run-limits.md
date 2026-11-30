@@ -4,33 +4,46 @@ next_url: ../04-evaluation-observability-production/01-evaluating-media-quality.
 ---
 # 3.4 Keeping Batch Runs Within Limits
 
-In 3.3 one GPU was enough for the whole class. Give one Spot Job all 25 orders again. This time the worker keeps its model loaded and waits for a decision after every five pictures.
+One GPU can draw all 25 orders. Should it draw picture six if only three of the first five pass review? In the [run-limits notebook](code/nb-run-limits.ipynb), you give one worker all 25 rows and use decisions from the notebook to control how far it gets. You're done when you can explain why a Job marked `COMPLETED` left 20 orders untouched and reconcile the saved pictures, verdicts and spend.
 
-Open the [live Job notebook](code/nb-run-limits.ipynb) in the local environment from 3.3. The live setting starts one paid H100 Job for a fresh take name. Use the same bucket, CLI login, Object Storage credentials and local Token Factory key as in 3.3. Keep the kernel running until the summary appears. To show the actual saved take without starting a GPU, select `LIVE = False`.
+**Time and cost.** The notebook ships with `LIVE = False` and replays the saved decisions offline for free. The recorded live Job used one Spot H100 for **6 min 53 s** and cost an estimated **$0.0984** for GPU time and judge tokens. Disk, storage and discounts are outside that estimate. Use the [module setup](README.md#run-from-your-own-nebius-account) and a new run name for a fresh paid Job. Keep the notebook connected while it supervises the worker. [Recorded summary](assets/run-limits/recording.json)
 
-## Recording walkthrough
+## Choose the limits before submitting
 
-| Show | Say |
+```python
+budget_usd = 0.25
+timeout_minutes = 10
+min_acceptance = 0.70
+```
+
+- **Budget.** Before submission, the notebook estimates GPU cost for the full time allowance plus a review allowance for every order. If that exceeds the budget, it raises an error before renting a GPU. At each checkpoint it checks elapsed GPU time and judge spend, including whether there is room to review the next group. Because these are estimates and the Job takes time to shut down, the guard is an application spending limit.
+- **Time.** The ten-minute deadline starts **before the GPU is provisioned**. Startup, model loading, drawing, and waiting for reviews all use the same allowance. A slow start can exhaust it and end in `job_timeout` with zero pictures. The controller cancels the outstanding Job at the deadline. The worker also enforces the deadline locally once started. The native one-hour Job timeout is a fallback if the notebook disconnects during provisioning.
+- **Minimum acceptance rate.** After each group, divide cumulative PASS verdicts by all reviews so far. A value below the floor stops further drawing. At 70%, at least four of the first five have to pass to continue.
+
+Try the validation cell before launching anything. It blanks the wishlist on a copy of Sofia’s order and reports a validation failure. Her real row still has the paint set. Input validation catches bad rows before submission, so this demonstration does not add a generation failure to the report.
+
+## How a warm worker waits for the notebook
+
+The worker saves `card.json` and `illustration.png` for each child. After five pictures it writes `orders/ready-5` into the run folder in Object Storage. It keeps Sana loaded and waits. The notebook sees the marker, checks its budget and time, and reviews that group of five PNGs. It writes the result to `orders/decision-5`. With the decision `continue`, the same Job draws the next group and writes `ready-10`. Any stop decision tells the worker to exit. The number in each filename is the cumulative count, so a worker waiting for picture ten cannot consume the earlier decision for picture five.
+
+Follow the recorded first checkpoint. Emma, Lucas and Mika earned `PASS`. Noah and Sofia earned `RETRY`. Three of five is 60%, below the shipped 70% floor. The notebook sent `acceptance_rate_below_minimum`, and the worker exited normally before starting picture six. That is why Nebius reports `COMPLETED`. Five PNGs reached storage, three passed, two need another attempt and 20 orders were never started. The GPU remained allocated while the judge reviewed. Its estimated $0.09746 plus $0.00093 for the judge gives $0.09839 before rounding. [Saved verdicts and cost](assets/run-limits/recording.json)
+
+## Read the stop reason
+
+| `stop_reason` in the summary | What happened |
 |---|---|
-| The limits and the 25 names | “We have 25 cents, ten minutes, and a 70% quality floor. All 25 names go into one Job. After the first five pictures, we need four passes to keep drawing.” |
-| Sofia’s failed-record test | “An empty wishlist is a bad order. We catch it before renting a GPU. I broke a copy so Sofia’s original paint-set order still goes to the worker.” |
-| The live cell and the Jobs console | “Here’s our one Job ID. It loads the same drawing model as Module 1 and saves the pictures in our bucket. After five, the model stays on the GPU while our notebook sends the pictures to the judge.” |
-| The five verdicts and the worker’s decision | “Count the passes. If we miss 70%, the worker exits before picture six. If we meet the floor, the same worker draws the next five.” |
-| The final summary and the bucket | “Check how many PNGs reached storage. Read the stop reason and elapsed time, then add the GPU estimate and the judge’s token cost. The GPU clock includes the time we waited for the verdicts.” |
+| `queue_completed` | The final group was reviewed and all limits allowed it to finish. |
+| `acceptance_rate_below_minimum` | Cumulative PASS fraction fell below the configured floor. |
+| `budget_limit` | The estimated spend left too little room for the pending reviews, or reached the budget after review. A refusal before submission raises an error without creating a Job. |
+| `job_timeout` | The shared deadline expired during startup, drawing or review. |
+| `controller_error` | The notebook encountered an unexpected error while supervising the Job. Inspect the traceback and check the Job’s terminal state. |
+| Lowercase platform state, such as `failed` or `cancelled` | The Job reached a terminal state before the notebook recorded a checkpoint stop reason. Inspect that Job’s logs. |
 
-The notebook checks the spending allowance before submission and checks estimated spend again at review checkpoints. The ten-minute timer covers startup, drawing and review. The notebook can cancel an outstanding Job, and the worker also has a local deadline. The platform’s one-hour timeout provides a final backstop if the notebook disconnects during provisioning.
+The live notebook saves `summary.json` in the run’s bucket prefix and its local run folder. Compare `generated`, `reviewed` and `unstarted` before interpreting the acceptance rate. An unstarted order has neither a draft nor a verdict.
 
-The live run writes `summary.json` under its take name in Object Storage and the local `code/runs` directory. It includes the Job ID, terminal state, stop reason, generated and unstarted order IDs, verdicts and cost breakdown. The failed validation example is separate from the run totals.
+## Practice: let the first group through
 
-## Recorded run
-
-One Job received the 25-row CSV. Emma, Lucas and Mika passed. Noah and Sofia earned `RETRY`. The notebook sent `acceptance_rate_below_minimum` at checkpoint five, and the worker exited normally. The cloud console shows `COMPLETED`. Object Storage contains five PNGs, and the remaining 20 orders never started.
-
-| Job lifetime | Estimated GPU cost | Judge tokens at list price | Estimated total |
-|---:|---:|---:|---:|
-| 6 min 53 s | $0.09746 | $0.00093 | **$0.09839** |
-
-Use the [saved run summary](assets/run-limits/recording.json) on camera to show the Job ID, individual verdicts, pending orders and cost together. Running the live notebook with the same bucket and take name reopens that summary. Use a fresh take name for a new paid run.
+Using the saved numbers, set `min_acceptance = 0.5` and evaluate `3 / 5 < min_acceptance`. Would this checkpoint stop on quality? Replay always displays the original run. To watch the worker continue, select live mode, use the lower floor and a **fresh run name**, and run the account check before submitting. If the first five again produce three PASS verdicts and there is time and budget left, look for `decision-5` containing `continue` and then `ready-10` under the same Job ID. Compare the new stop reason with the replay.
 
 <!-- nav:start -->
 [← Previous: 3.3 Reducing Media Generation Costs](03-optimizing-cost.md) · [Next: 4.1 Evaluating Media Quality →](../04-evaluation-observability-production/01-evaluating-media-quality.md)

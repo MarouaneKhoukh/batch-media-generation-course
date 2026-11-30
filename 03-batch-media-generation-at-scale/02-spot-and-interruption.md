@@ -4,35 +4,97 @@ next_url: 03-optimizing-cost.md
 ---
 # 3.2 Spot GPUs and Surviving Interruptions
 
-In this lesson we run the batch on Spot GPUs, see why a Spot Job can be interrupted, save progress after each completed record, then interrupt a run and resume it without regenerating finished assets. You're done when the resumed run's `summary.json` shows the records done before the interruption, 0 of them regenerated, and the amount Spot saved vs on-demand.
+If a worker stops after saving Emma’s illustration, what should happen to her order? In this lesson you interrupt one worker, inspect the bucket and send the unfinished orders to a second worker. You're done when you can account for all 25 pictures, show which IDs the second Job actually drew, and calculate the GPU savings for the two attempts.
 
-Open the [interrupt-and-resume notebook](code/nb-spot-resume.ipynb) in the local Jupyter environment from 3.1. Use the same bucket, pick a new take name, and keep the Jobs console open beside it.
+**Live time and cost.** The [interrupt-and-resume notebook](code/nb-spot-resume.ipynb) starts two paid Spot H100 Jobs in sequence, each with a one-hour timeout. The first worker stays on the GPU while paused. Run the cancel cell promptly. TODO(author): supply the measured wall time and estimated cost of the 3.2 live run.
 
-## Spot GPUs and why Jobs get interrupted
+Use the [module setup](README.md#run-from-your-own-nebius-account) with a new run name for 3.2. Keep that name through cancellation and recovery.
 
-In the 3.1 test, Nebius reclaimed one Spot GPU while it was downloading the worker. The other Job finished all 13 of its pictures. We kept those and retried the 12 children assigned to the interrupted Job.
+## Why a Spot worker can disappear
 
-## Preemption vs restart policy
+A preemptible VM lets you use spare GPU capacity at the region’s Spot price. Compute can reclaim it, even while it is starting up. The worker loses its in-memory model and any unfinished drawing. A complete PNG already in Object Storage survives. With `--preemptible --follows-spot-price` the Job accepts the current Spot price without setting a maximum. [Nebius Job settings](https://docs.nebius.com/serverless/jobs/manage)
 
-For the recording, show `Saved 5/25: Mika (k05)` in the Job log. The worker pauses there. Run the notebook’s cancel cell and watch the Job move from `CANCELLING` to `CANCELLED`. A Spot eviction can happen earlier or later. Both Jobs use `--restart-policy never` so you control what gets submitted next.
+Both Jobs use `--restart-policy never` so a container failure ends that attempt and you decide what to submit next. The alternative, `--restart-policy on-failure`, lets the platform restart a container that exits with an error. Restarting the entry point gives the worker its input again. Your code still needs a way to recognize completed outputs. [Job restart policies](https://docs.nebius.com/serverless/jobs/manage)
 
-## Spot pricing and savings
+## Cancel after a complete picture reaches the bucket
 
-The final cell compares the two Jobs’ combined elapsed time at example Spot and on-demand GPU rates. The estimate includes startup and the filming pause. Use current H100 rates for your recording. [Spot prices](https://docs.nebius.com/signup-billing/spot-prices) · [On-demand prices](https://docs.nebius.com/compute/resources/pricing)
+The notebook **simulates an interruption** with `nebius ai job cancel`. A real preemption can happen at any record. The demonstration worker receives all 25 children and pauses after the fifth saved picture so you can inspect Emma’s image. The cancel cell issues this command and waits for a terminal state:
 
-## Save progress after each record
+```bash
+nebius ai job cancel "$JOB_ID" --async
+```
 
-Each child has a separate PNG in the bucket. After the first Job stops, the notebook verifies the PNGs and saves their IDs, SHA-256 fingerprints and storage timestamps in `before-resume.json`. An incomplete PNG goes back on the work list.
+The notebook reads each PNG from `first/cards/<id>/illustration.png`, verifies that the file is complete and decodes it. For each valid PNG it saves the ID, SHA-256 fingerprint and storage timestamp in `before-resume.json`. An incomplete upload stays eligible for recovery.
 
-## Resubmit with the same run_id
+## Give the second Job only the missing children
 
-Keep the run name and give the second Job only the missing children. Its outputs go into a separate `resume/` folder. Check the IDs in its actual drawing timings against the first Job’s saved IDs, then recheck the original files. The notebook writes the result to `summary.json`.
+```python
+remaining = [kid for kid in kids if kid["id"] not in before]
+```
 
-## Practice: interrupt and resume
+The second Job receives only these rows and writes to `resume/`. The notebook reads the IDs actually drawn from `resume/metrics_batch.json`, intersects them with the saved IDs and rechecks the fingerprints and timestamps under `first/`.
 
-Start with the same 25 children from 3.1. Stop a worker after it has saved a few pictures. Resume the run, then check that all 25 children have a picture and that the finished ones were generated only once.
+The **“0 regenerated” check passes by construction** in this demonstration. The controller removes the completed children before submission, and the second worker uses a separate output folder. The timing and fingerprint checks verify that the worker followed that plan. Giving this same worker the full CSV would draw Emma again.
 
-In our Spot test, the cancelled Job saved Emma through Mika (`k01`–`k05`). The second worker’s timings listed Aino through Will (`k06`–`k25`). All five original PNGs kept their SHA-256 fingerprints and storage timestamps.
+## How much did Spot save?
+
+Add the two Job lifetimes from creation to finish, including both startups and the pause, then convert seconds to GPU-hours. Apply both hourly quotes to that same amount of work:
+
+```python
+gpu_hours = (first_seconds + resume_seconds) / 3600
+saved_usd = gpu_hours * (on_demand_rate - spot_rate)
+```
+
+This estimates the price difference for equal GPU time. An uninterrupted regular Job could finish in a different time. The example excludes storage. Check the H100 quotes for your region and record their date. The example Spot rates differ across lessons because they were read on different runs. [Spot rates](https://docs.nebius.com/signup-billing/spot-prices) · [Regular rates](https://docs.nebius.com/compute/resources/pricing)
+
+## Capstone extension: give the worker the full list again
+
+Put the resume check inside the worker. Keep one stable output key per run, record and step across attempts. In the illustration worker, let `output` be the mounted run folder and `full_shard` the list returned by Module 1’s `load_kids`. Check the image format, end marker and decoded pixels before treating a file as finished. A file interrupted during upload can have a name and still be incomplete.
+
+```python
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image
+from batch_inference import draw_illustration, load_image_model
+
+
+def complete_png(path: Path) -> bool:
+    """Return True for a complete, decodable PNG at this output key."""
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return False
+    if not data.endswith(bytes.fromhex("00000000 49454e44 ae426082")):
+        return False
+    try:
+        with Image.open(BytesIO(data)) as image:
+            if image.format != "PNG":
+                return False
+            image.verify()
+        with Image.open(BytesIO(data)) as image:
+            image.load()
+    except (OSError, ValueError, SyntaxError):
+        return False
+    return True
+
+
+model = None
+for kid in full_shard:
+    picture = output / "cards" / kid.id / "illustration.png"
+    if complete_png(picture):
+        continue
+    picture.parent.mkdir(parents=True, exist_ok=True)
+    if model is None:
+        model = load_image_model()
+    draw_illustration(model, kid.prompt).save(picture)
+```
+
+Run the replacement worker only after the previous owner of the shard has stopped. If it receives every row again, it skips Emma before loading the model or adding a drawing timing. Give voice and video their own completion checks so a missing clip does not force another illustration.
+
+## Practice: test both sides of the resume check
+
+In the notebook, identify one ID in `before-resume.json` and one in the resume worker’s timings. Verify that their intersection is empty and their union covers your input. For the capstone extension, test the full-list loop with a complete PNG, an incomplete PNG and a missing file in a local folder. Use a stand-in drawing function that records its calls. Only the latter two IDs should appear.
 
 <!-- nav:start -->
 [← Previous: 3.1 Batch Generation with Serverless Jobs](01-batch-jobs.md) · [Next: 3.3 Reducing Media Generation Costs →](03-optimizing-cost.md)
