@@ -12,7 +12,6 @@ from datetime import datetime
 from math import ceil
 from pathlib import Path
 from typing import Any, Literal
-from uuid import uuid4
 
 import boto3
 from botocore.exceptions import ClientError
@@ -82,9 +81,7 @@ def write_shard(path: Path, rows: list[Order]) -> None:
 class SpotBatch:
     """Submit the course worker and read its outputs from one run folder."""
 
-    def __init__(
-        self, bucket: str, worker: str = WORKER_IMAGE, *, run_id: str | None = None
-    ) -> None:
+    def __init__(self, bucket: str, worker: str = WORKER_IMAGE, *, run_id: str) -> None:
         """Read the CLI project, verify bucket access over S3 and create the local run folder."""
         self.profile = cli("profile", "current")
         self.project = cli("config", "get", "parent-id")
@@ -112,11 +109,6 @@ class SpotBatch:
         # Reopening a notebook should reuse its Job receipts.
         home = Path(__file__).parent / "runs" / self.project / bucket
         home.mkdir(parents=True, exist_ok=True)
-        active = home / "active-run.txt"
-        if run_id is None:
-            if not active.exists():
-                active.write_text(f"batch-{uuid4().hex[:10]}")
-            run_id = os.getenv("COURSE_RUN_ID") or active.read_text().strip()
         self.run_id = run_id
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,35}[a-z0-9]", self.run_id):
             raise ValueError("Use 2–37 lowercase letters, digits or hyphens for the run name.")

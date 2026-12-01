@@ -15,9 +15,9 @@ Start local JupyterLab using the [module setup](README.md#run-from-your-own-nebi
 Run Emma’s cell once. It writes her row to a local file named `emma.csv` and prints the command it submits. Here is the same command with shell variables standing in for the run name, project, region, bucket ID and local CSV path. Read it alongside the cell output. Running it separately would submit another request.
 
 ```bash
-prefix="runs/03-batch-media-generation-at-scale/${COURSE_RUN_ID}"
+prefix="runs/03-batch-media-generation-at-scale/${RUN_NAME}"
 nebius ai job create \
-  --parent-id "$PROJECT_ID" --name "${COURSE_RUN_ID}-emma" \
+  --parent-id "$PROJECT_ID" --name "${RUN_NAME}-emma" \
   --image docker.io/mnrozhkov/santa-worker:v0.1.0 \
   --container-command python \
   --args "/app/batch_inference.py --kids /inputs/kids.csv --n 1 --step text --step illustration --out /data/${prefix}/emma --region ${REGION} --platform gpu-h100-sxm --preset 1gpu-16vcpu-200gb --billing preemptible" \

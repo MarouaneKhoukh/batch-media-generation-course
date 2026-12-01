@@ -467,7 +467,7 @@ async def record_comparison(
     spot_rate: float,
     price: LLMPrice,
     parallel: int,
-) -> tuple[SpotBatch, dict[str, Any]]:
+) -> dict[str, Any]:
     """Run the three grouping strategies, judge their outputs and save a comparable report."""
     batch.check_summary("3.3")
     await check_judge_account()
@@ -487,7 +487,7 @@ async def record_comparison(
     runs["one"].extend(
         await score_setup(batch, retry_groups, "one-retry", retry_jobs, judge, rubric)
     )
-    return batch, save_comparison(batch, runs, spot_rate, price, rubric)
+    return save_comparison(batch, runs, spot_rate, price, rubric)
 
 
 def deadline_table(report: dict[str, Any], deadline_minutes: float) -> Markdown:
