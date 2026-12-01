@@ -40,9 +40,9 @@ uv sync --extra notebooks
 uv run jupyter lab
 ```
 
-In JupyterLab, open a notebook under `03-batch-media-generation-at-scale/code/`. Each notebook’s setup cell has its own editable `run_name`, such as `"lesson31-run1"`. To start a fresh live run, change the name and rerun the setup cell in the same JupyterLab session. Keep the name to resume the same run. If you set `COURSE_RUN_ID`, its value overrides the notebook setting. Leave it unset to use the four lesson-specific names.
+In JupyterLab, open a notebook under `03-batch-media-generation-at-scale/code/`. All four notebooks default to `LIVE = True`. Running the setup cell creates a fresh run ID. Running the submission cells starts paid Spot Jobs. Within that take, rerunning a submission cell uses its existing Job receipt. To re-record after finishing a lesson, switch to `LIVE = False`, keep the same `run_name` (for example `"lesson31-run1"`), and run the notebook from the top. It reads your latest completed take for that lesson and name on this computer, including its Job IDs and results. Keep the local `code/runs/` folder. Choose a different name to keep another take selectable. If set, `COURSE_RUN_ID` overrides the notebook name. For the bundled examples in 3.3 and 3.4, use replay mode with the name `"course-example"` and leave the override unset.
 
-Run the initial setup cells through **Check your account** before submitting work. Read the project, bucket, region, storage credential source and subnet on screen. Lessons 3.3 and 3.4 also check judge model access and show where the key came from. Those checks read account information without submitting a Job or buying a review. Bucket access and model access alone do not verify GPU capacity or identify the owner of a Token Factory key. When the selections match, run the next live cell. The saved recording modes in 3.3 and 3.4 work offline.
+Run the initial setup cells through **Check your account** before submitting work. Read the project, bucket, region, storage credential source and subnet on screen. Lessons 3.3 and 3.4 also check judge model access and show where the key came from. Those checks read account information without submitting a Job or buying a review. Bucket access and model access alone do not verify GPU capacity or identify the owner of a Token Factory key. When the selections match, run the next live cell. Replaying a completed take works offline in all four lessons.
 
 ## What you will learn
 
@@ -53,11 +53,11 @@ By the end of this module, you will be able to:
 * Measure startup and generation costs, compare one record per Job with several records sharing one model load, and pick the configuration with the lowest cost per usable output at your quality bar
 * Set a spending limit, timeouts and a minimum acceptance rate, check that the run stops when a limit is breached, and report completion, failures, quality and cost
 
-The lesson workers use Sana on a Spot H100 (`gpu-h100-sxm`). They run the text and illustration steps on the first 25 rows of the [prepared Module 1 dataset](../01-consistent-media-generation-on-serverless-gpus/assets/kids.csv). Each live notebook writes its own `summary.json` under `runs/03-batch-media-generation-at-scale/<run-name>/` in the bucket and in its local run folder. The standard Module 1 worker writes per-step timings to `metrics_batch.json` when it finishes. The custom 3.4 worker reports progress through checkpoint files. The judge writes live traces under Module 2’s `code/runs/`.
+The lesson workers use Sana on a Spot H100 (`gpu-h100-sxm`). They run the text and illustration steps on the first 25 rows of the [prepared Module 1 dataset](../01-consistent-media-generation-on-serverless-gpus/assets/kids.csv). Each live notebook writes its own `summary.json` under `runs/03-batch-media-generation-at-scale/<run-id>/` in the bucket and in its local run folder. The standard Module 1 worker writes per-step timings to `metrics_batch.json` when it finishes. The custom 3.4 worker reports progress through checkpoint files. The judge writes live traces under Module 2’s `code/runs/`.
 
 ## Live run costs
 
-The 3.3 and 3.4 notebooks start in free offline replay mode. The following live estimates cover GPU time and, where applicable, review tokens. Check current rates for your region before starting a fresh run. [Spot prices](https://docs.nebius.com/signup-billing/spot-prices) · [Compute prices](https://docs.nebius.com/compute/resources/pricing)
+Live mode is the default in all four notebooks. Replaying a saved take is free. The following live estimates cover GPU time and, where applicable, review tokens. Check current rates for your region before starting a fresh run. [Spot prices](https://docs.nebius.com/signup-billing/spot-prices) · [Compute prices](https://docs.nebius.com/compute/resources/pricing)
 
 | Lesson | Live work | Estimated cost |
 |---|---|---|

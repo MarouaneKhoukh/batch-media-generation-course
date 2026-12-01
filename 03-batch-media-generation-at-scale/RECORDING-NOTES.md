@@ -23,7 +23,7 @@ The final cell compares the two Jobs’ combined elapsed time at example Spot an
 
 ## 3.3 Recording walkthrough
 
-Leave `LIVE = False` for the video. The pictures, timings and verdicts come from the saved Spot runs.
+Use `LIVE = True` for the first take. Use `LIVE = False` with the same run name for retakes. The figures and verdicts in the example script below belong to the published run. Read the corresponding values from your own tables on camera.
 
 | On screen | What to say |
 |---|---|
@@ -44,4 +44,4 @@ Leave `LIVE = False` for the video. The pictures, timings and verdicts come from
 | The five verdicts and the worker’s decision | “Count the passes. If we miss 70%, the worker exits before picture six. If we meet the floor, the same worker draws the next five.” |
 | The final summary and the bucket | “Check how many PNGs reached storage. Read the stop reason and elapsed time, then add the GPU estimate and the judge’s token cost. The GPU clock includes the time we waited for the verdicts.” |
 
-Use the [saved run summary](assets/run-limits/recording.json) on camera to show the Job ID, individual verdicts, pending orders and cost together. Running the live notebook with the same bucket and run name reopens that summary. Use a fresh run name for a new paid run.
+Show the Job ID, verdicts, unstarted orders and cost from your own summary. Switch to `LIVE = False` with the same run name for a retake. Rerunning live setup starts a fresh take.

@@ -12,9 +12,10 @@ Start local JupyterLab using the [module setup](README.md#run-from-your-own-nebi
 
 ## One Job: submit, check status, get the output
 
-Run Emma’s cell once. It writes her row to a local file named `emma.csv` and prints the command it submits. Here is the same command with shell variables standing in for the run name, project, region, bucket ID and local CSV path. Read it alongside the cell output. Running it separately would submit another request.
+Run Emma’s cell once. It writes her row to a local file named `emma.csv` and prints the command it submits. Here is the same command with shell variables standing in for the generated run ID, project, region, bucket ID and local CSV path. Read it alongside the cell output. Running it separately would submit another request.
 
 ```bash
+# Set RUN_NAME to the fresh run ID printed by setup.
 prefix="runs/03-batch-media-generation-at-scale/${RUN_NAME}"
 nebius ai job create \
   --parent-id "$PROJECT_ID" --name "${RUN_NAME}-emma" \
@@ -36,7 +37,7 @@ nebius ai job get "$JOB_ID" --format json
 nebius ai job logs "$JOB_ID" --follow
 ```
 
-Look for `illustration 1/1 k01` in the log. When the Job reaches `COMPLETED`, open `s3://<bucket>/runs/03-batch-media-generation-at-scale/<run-name>/emma/cards/k01/illustration.png`. The notebook displays this same object. If Emma’s Job failed, check its log before starting the other two.
+Look for `illustration 1/1 k01` in the log. When the Job reaches `COMPLETED`, open `s3://<bucket>/runs/03-batch-media-generation-at-scale/<run-id>/emma/cards/k01/illustration.png`. The notebook displays this same object. If Emma’s Job failed, check its log before starting the other two.
 
 ## Quotas set how many Jobs run at once
 

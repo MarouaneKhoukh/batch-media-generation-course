@@ -8,7 +8,7 @@ If a worker stops after saving Emma’s illustration, what should happen to her 
 
 **Live time and cost.** The [interrupt-and-resume notebook](code/nb-spot-resume.ipynb) starts two paid Spot H100 Jobs in sequence, each with a one-hour timeout. The first worker stays on the GPU while paused. Run the cancel cell promptly. TODO(author): supply the measured wall time and estimated cost of the 3.2 live run.
 
-Use the [module setup](README.md#run-from-your-own-nebius-account) with a new run name for 3.2. Keep that name through cancellation and recovery.
+Use the [module setup](README.md#run-from-your-own-nebius-account) for 3.2. Run live setup once and keep that run ID through cancellation and recovery.
 
 ## Why a Spot worker can disappear
 

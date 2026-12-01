@@ -437,7 +437,9 @@ def save_comparison(
     return report
 
 
-def show_examples(kids: list[Order], batch: SpotBatch | None = None) -> None:
+def show_examples(
+    kids: list[Order], batch: SpotBatch | None = None, *, folder: Path | None = None
+) -> None:
     """Show two children from the first five-child Job."""
     import matplotlib.pyplot as plt
 
@@ -447,11 +449,12 @@ def show_examples(kids: list[Order], batch: SpotBatch | None = None) -> None:
         ax.set_title(f"{kid['name']} wants {kid['wishlist']}", fontsize=11)
         ax.axis("off")
         try:
-            picture = (
-                batch.image("five-01", kid["id"])
-                if batch
-                else Image.open(assets / f"{kid['id']}.jpg")
-            )
+            if batch:
+                picture = batch.image("five-01", kid["id"])
+            elif folder is None or folder.resolve() == assets:
+                picture = Image.open(assets / f"{kid['id']}.jpg")
+            else:
+                picture = Image.open(folder / "reviews" / "five-01" / kid["id"] / "illustration.png")
         except (OSError, ValueError):
             ax.text(0.5, 0.5, "Picture unavailable", ha="center")
         else:
