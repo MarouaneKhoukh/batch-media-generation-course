@@ -20,9 +20,16 @@ questions:
     points: 1
   - content_id: 4d406a68-1d7d-44c4-a421-183d68d1c7b5
     id: q2
-    type: free_form
+    type: multiple_choice
     answer_type: any
-    prompt: "How many Jobs ran in parallel at peak? Options: 10, 5–9, Fewer than 5."
+    prompt: "How many Jobs ran in parallel at peak?"
+    options:
+      - id: ten
+        label: "10"
+      - id: five-to-nine
+        label: "5–9"
+      - id: fewer-than-five
+        label: "Fewer than 5"
     points: 1
   - content_id: ca4e7b8f-e159-4e6d-8119-2ea056f4f8ed
     id: q3
@@ -50,9 +57,16 @@ questions:
     points: 1
   - content_id: 88324370-1e2b-4dc0-a3db-42bcfe1fda33
     id: q7
-    type: free_form
+    type: multiple_choice
     answer_type: any
-    prompt: "Which batching setup gave you the lowest cost per accepted asset on your homework run? Options: One record per Job / Several records per Job, one model load each / Other."
+    prompt: "Which batching setup did you use for the 200 orders?"
+    options:
+      - id: one
+        label: "One record per Job"
+      - id: several
+        label: "Several records per Job, one model load each"
+      - id: other
+        label: "Other"
     points: 1
   - content_id: fcd687ad-47f8-4ecb-8915-9a095d179e77
     id: q8
@@ -70,5 +84,5 @@ questions:
     id: q10
     type: free_form
     answer_type: any
-    prompt: "If you used Sana or Kokoro-82M in Homework 1: what was your median generation time then, and what is it now, in seconds? Format: `HW1 s, HW3 s`. Otherwise enter `n/a`."
+    prompt: "For the same model and step (Sana illustration or Kokoro-82M speech), what was your median generation time in Homework 1 and Homework 3, in seconds? Enter `HW1 s, HW3 s`, or `n/a` if you have no comparable run."
     points: 1

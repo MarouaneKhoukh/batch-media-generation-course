@@ -1,23 +1,34 @@
 ## Homework 3: Factory Scale Challenge
 
-Scale your Homework 1 idea to 200 records, interrupt one of ten parallel Spot Jobs, then resume it. Deliver card text, an illustration and a spoken greeting for each record, plus a video for a reproducible sample of 25. Your report should let a reader reconstruct what finished, how much it cost and whether you paid to remake an existing asset.
+> [!NOTE]
+> You need a Nebius project with credits, an Object Storage bucket, and a Token Factory key for the picture judge. Check your account and Spot quota before submitting Jobs. [Module 3 setup](../../../../03-batch-media-generation-at-scale/README.md#run-from-your-own-nebius-account)
 
-### From the lessons to the homework
+In Homework 1 you made ten assets and measured their cost. Now take one creative idea through **200 orders**. Run it on Spot GPUs, interrupt a Job, and show that its replacement finishes the missing work. At the end you should be able to answer two questions: What did one usable asset cost? Did you pay to generate anything twice?
 
-1. **Prepare all 200 orders.** The [homework CSV](../../../../examples/mediafactory/data/kids.csv) contains only `id,name,age,wishlist`. The lesson worker validates each row and requires three more nonempty fields. Use your own Homework 1 idea to generate a personalized `wish`, a `greeting` for the voice model, and a `prompt` for the illustration. Save the enriched CSV and validate it locally with the Module 1 worker’s `load_kids` before you pay for GPUs.
-2. **Add voice and a video sample.** The lessons run `--step text --step illustration`. Add `--step greeting` to produce Kokoro-82M speech for all 200 using their saved card text. Select 25 IDs with a fixed random seed and keep both the seed and IDs. Pass only those rows to `--step clip` (Wan2.2-I2V-A14B) and point that step at the matching Sana illustrations. Keep each child’s existing output path when regrouping the sample. Before starting another step or retry against a shard’s output folder, copy its `metrics_batch.json` to a per-attempt key such as `metrics/<job-id>.json`. The worker replaces the metrics file on each invocation, so a clip-only Job would overwrite the illustration timings needed for Question 8. Allow enough disk for the extra models. Module 1.4 gives the [full worker configuration](../../../../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md).
-3. **Increase concurrency.** The parallel examples run two to five Jobs at once. Divide the input into disjoint shards and increase the number allowed to run at once to ten. For example, ten shards of 20 cover all 200 records. Use `--preemptible --follows-spot-price` with a timeout on each Job. The new-account default is two preemptible VMs per region. Request quota for at least ten, with the disk count, total disk capacity and IP allocations your configuration needs. [How to check and increase quota](../../../../03-batch-media-generation-at-scale/01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
-4. **Choose limits for your workload.** Set a spending budget, a deadline and a minimum acceptance rate. Justify the floor against what makes an asset usable for your idea. The 3.3 judge passed 12 of 25 (48%). Copying the 70% floor from 3.4 stops that recorded run at the first checkpoint (3 of 5, or 60%). Choose your own floor before you see the homework results. [Cost comparison](../../../../03-batch-media-generation-at-scale/03-optimizing-cost.md) · [Run limits](../../../../03-batch-media-generation-at-scale/04-run-limits.md)
+### Choose what to make
 
-### Run and measure
+Reuse your Homework 1 idea or adapt it to a picture and a spoken greeting. A storybook could give each child a scene and a narrator’s line. A holiday card could show each child’s wish and read their message aloud. Choose one idea you can personalize across the batch.
 
-Predict the wall time and estimated cost before launching. Use the [Module 1.5 cost formulas](../../../../01-consistent-media-generation-on-serverless-gpus/05-measuring-costs.md). Each Job pays its own startup and model load. Within one worker, add the generation times for its assigned records and steps. Jobs in parallel overlap in wall time, while their GPU-hours add. Include the separate video sample and record assumptions about transfers, idle gaps and recovery.
+### Prepare the orders
 
-Record your regional Spot and on-demand quotes and the date. At about halfway, cancel at least one Job with `nebius ai job cancel` and wait for it to stop. Snapshot completed outputs, resume under the same run ID, and compare the previously completed IDs with what the replacement worker actually generated. Use a key such as `k01/illustration` so a new video for a finished image does not count as a redraw. At the end, check for outstanding Jobs and stop any Endpoints you used. [Interruption and resume](../../../../03-batch-media-generation-at-scale/02-spot-and-interruption.md) · [Spot quotes](https://docs.nebius.com/signup-billing/spot-prices) · [Regular quotes](https://docs.nebius.com/compute/resources/pricing)
+1. Start with the [200-order CSV](../../../../examples/mediafactory/data/kids.csv). Keep each row’s ID. Add `wish`, `greeting`, and `prompt` for your idea. Check the enriched CSV with the Module 1 worker’s `load_kids` before submitting it.
+2. Plan **text, an illustration and a spoken greeting for all 200 orders**. With the course worker, use `--step text --step illustration --step greeting`. Pick **25 IDs** for video using a fixed random seed. Save the seed and selected IDs. For those rows, run `--step clip` against their saved illustrations in the original output folders. [Module 1 worker and disk settings](../../../../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md)
+3. Choose a budget, deadline and minimum judge pass rate **before** the run. Write down what makes an asset usable for your idea and why you chose that floor. Estimate your wall time and cost, including the video sample. Allow for startup and each model load in every Job. Parallel Jobs can overlap in time, but you pay for each GPU. [Cost formulas](../../../../01-consistent-media-generation-on-serverless-gpus/05-measuring-costs.md) · [Run limits](../../../../03-batch-media-generation-at-scale/04-run-limits.md)
+
+### Generate, interrupt and measure
+
+1. Split the orders across **10 parallel Spot Jobs**. Ten lists of 20 orders is one way to do it. Check your regional quota for preemptible VMs, disks and IP allocations. Set a timeout on each Job and use `--preemptible --follows-spot-price`. Record the Spot and on-demand hourly rates for the same GPU and region, with the date. [Quota guidance](../../../../03-batch-media-generation-at-scale/01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once) · [Spot prices](https://docs.nebius.com/signup-billing/spot-prices) · [On-demand prices](https://docs.nebius.com/compute/resources/pricing)
+2. About halfway through the run, cancel one active Job and wait for it to stop. List its complete assets in the bucket by order ID **and step**, such as `k01/illustration`. Keep the same run ID and give a replacement Job only the missing work. Compare what it actually generated with your saved list. A new clip for an existing illustration is a different asset. [Interrupt and resume](../../../../03-batch-media-generation-at-scale/02-spot-and-interruption.md)
+3. When an attempt produces `metrics_batch.json`, save a copy before another step or retry writes to the same folder. For example, copy it to `metrics/<job-id>.json`. Use the saved timings for Question 8. Record the judge’s verdicts, the highest number of Jobs running at once, and elapsed time from first submission to final outcome.
+4. Add GPU costs for every attempt and the judge fees, including rejected work and recovery. Divide by the number of distinct accepted assets. For Spot savings, compare the cost of the same summed GPU-hours at the two rates. [Cost per accepted picture](../../../../03-batch-media-generation-at-scale/03-optimizing-cost.md)
 
 ### Summary.json template
 
-Submit one `summary.json` for the whole homework. The individual lesson summaries answer different questions. Copy the template and fill it from your completed run. The empty lists and nulls below are placeholders. For a rate or percentile with no observations, keep `null` and explain the missing data.
+Save one `summary.json` for the whole batch. Fill it with your own results, including the interruption and recovery. Use `null` and a brief explanation for a rate or percentile you could not measure.
+
+<details>
+<summary>Copy the report template and check how to count the results</summary>
+
 
 ```json
 {
@@ -50,10 +61,11 @@ Submit one `summary.json` for the whole homework. The individual lesson summarie
 }
 ```
 
-- **Records and Jobs.** Count a record as completed when all assets required for that ID exist and meet your delivery checks. Count a record as dead-lettered if it still fails after you exhaust its allowed retries and set it aside for manual attention. An order stopped before any work began is unstarted. Report any partially finished records as the remainder. Include every Job ID, including recovery. Count overlapping running intervals for the peak. Measure actual wall time from the first submission to the final outcome, including waits.
-- **Costs and quality.** Sum GPU time at the applicable rates for every attempt and add review fees. Report which assets you judge and use that unit consistently. Count each accepted record-and-step output once in `accepted_assets`. Include the costs of failed attempts in `total_cost_usd`. Divide total cost by accepted assets for the unit cost. For `judge_pass_rate_pct`, divide the number of PASS reviews by the number of reviews and multiply by 100. Include repeat reviews in this rate. Use `reviewed_assets` for the count of distinct outputs reviewed. Spot savings are the price difference for the same summed GPU-hours at the two rates.
-- **Image times.** Pool the seconds from `steps.illustration.latency_s` in the per-attempt copies of `metrics_batch.json` across Jobs with illustration timings. Use the individual values so a slow Job with many images gets the right weight. Report the median for p50. For nearest-rank p95, sort the samples and take item `ceil(0.95 * n)`, counting from one. Mention missing timings from interrupted workers alongside your answers.
-- **Resume proof.** Store the completed asset keys observed before the kill and the keys the resumed worker actually generated. The size of the intersection is `regenerated_count`. The same asset may appear in more than one review without having been generated again.
+Count a record as complete when it has all the assets it needs and passes your delivery checks. Count it as dead-lettered if it exhausted its retries, or unstarted if no work began. The remainder is partially finished. Include every Job ID, including the replacement.
+
+For the pass rate, divide PASS reviews by all reviews, including repeat reviews. For cost per accepted asset, count each accepted output once. Give the unit you judged (for example, illustrations) and use it throughout. For image latency, pool the individual times in `steps.illustration.latency_s` across attempts. Report the median and the nearest-rank p95 (item `ceil(0.95 × n)` in sorted order). Mention missing timings from interrupted Jobs.
+
+</details>
 
 ### Question 1
 
@@ -85,7 +97,7 @@ How many items that were done before the kill were regenerated after the resume?
 
 ### Question 7
 
-Which batching setup gave you the lowest cost per accepted asset on your homework run?
+Which batching setup did you use for the 200 orders?
 
 - One record per Job
 - Several records per Job, one model load each
@@ -101,7 +113,7 @@ What was the judge pass rate on your run, in percent?
 
 ### Question 10
 
-If you used Sana or Kokoro-82M in Homework 1: what was your median generation time then, and what is it now, in seconds? Format: `HW1 s, HW3 s`. Otherwise enter `n/a`.
+For the same model and step (Sana illustration or Kokoro-82M speech), what was your median generation time in Homework 1 and Homework 3, in seconds? Enter `HW1 s, HW3 s`, or `n/a` if you have no comparable run.
 
 ## Learning in Public
 
@@ -114,10 +126,10 @@ See the [learning in public guide](https://datatalks.club/docs/courses/zoomcamp-
 ```text
 Completed Module 3 of Production AI Agents for Generative Media!
 
-I generated personalized <image + voice> assets for <N> records on Nebius Serverless AI, over 10 spot GPU Jobs in parallel.
+I generated personalized <image + voice> assets for <N> records on Nebius Serverless AI, with <peak Jobs> Spot Jobs running at once.
 One accepted asset cost $<X>. Spot saved $<Y> vs on-demand.
 I killed the run halfway and resumed it: <Z> finished items were regenerated.
-The setting that mattered most: <your 3.3 records-per-Job setting>.
+The setting that mattered most: <how you grouped the homework orders and why>.
 
 My code: <LINK>
 
@@ -128,3 +140,7 @@ My code: <LINK>
 
 * Submit your results and your `summary.json` here: https://courses.datatalks.club/production-ai-agents-generative-media/homework/module3
 * All questions are about your own run. Any honest answer counts.
+
+## Clean up
+
+Cancel any Jobs still running after a stop or failure. Stop any Endpoints you used and delete any DevLabs you created for this homework once you have saved your work. Keep the evidence for your submission, remove temporary storage you no longer need, and check **Billing → Usage** the next day.
