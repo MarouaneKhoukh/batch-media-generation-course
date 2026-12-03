@@ -103,9 +103,9 @@ Live mode is the default in all four notebooks. Replaying a saved take is free. 
 
 ### From the lessons to the homework
 
-The lessons run text and illustration, using two to five Jobs at a time in the parallel examples. Homework 3 scales to 200 records, uses the Spot quota you already have, and adds voice for everyone and video for a fixed-seed sample of 25. Check the [available quota](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once) before the homework week.
+Use the same worker steps as lesson 3.1, `--step text --step illustration`, to draw one picture for each of the [200 homework orders](../examples/mediafactory/data/kids.csv). Prepare each order’s `wish`, `greeting` and `prompt` as text. Split the rows into groups that fit your Spot quota. One available GPU can run them in sequence.
 
-The [homework CSV](../examples/mediafactory/data/kids.csv) contains only `id,name,age,wishlist`. The lesson worker requires `wish`, `greeting` and `prompt` too. Generate these fields from your Homework 1 creative idea for each row before submitting Jobs. Add `--step greeting` for Kokoro voice and run `--step clip` for the sampled IDs using their saved illustrations. Give each order to one group. With one GPU, wait for each Job to finish before starting the next.
+Interrupt one Job after it saves a few pictures. Give its replacement only the missing orders and use the worker’s output to show which IDs it drew. Voice and video are optional extensions after the illustration run.
 
 Choose and justify your own minimum acceptance rate. In 3.3, the judge passed only 12 of 25 pictures. Copying the 70% floor stops the recorded 3.4 run after five. Submit one homework `summary.json` covering all attempts, including elapsed time, total cost, review counts and proof of resume. The [homework instructions and summary template](../cohorts/2026/homework/03-batch-media-generation-at-scale/homework.md#summaryjson-template) define the fields and how to compute them.
 

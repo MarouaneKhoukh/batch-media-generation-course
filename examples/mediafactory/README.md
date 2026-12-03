@@ -119,7 +119,7 @@ uv run mediafactory run \
   --run-id m2-demo \
   --fake
 
-# Module 3 batch example (200 records, one Job at a time, 25 sampled videos):
+# Extended storybook example with optional media (200 records, 25 sampled videos):
 uv run mediafactory batch \
   --app examples/mediafactory/applications/storybook \
   --jobs 1 \

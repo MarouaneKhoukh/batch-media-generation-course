@@ -28,11 +28,11 @@ questions:
     id: q3
     type: free_form
     answer_type: any
-    prompt: "What was the estimated total cost of your run, in USD?"
+    prompt: "What was the estimated cost of the illustration run, including recovery and reviews, in USD?"
     points: 1
   - content_id: 297ed75e-d3ba-4a2f-911e-622e699ba6f2
     id: q4
     type: free_form
     answer_type: any
-    prompt: "How many already-finished assets did the replacement Job generate again? Enter 0 if it skipped them all."
+    prompt: "How many previously saved pictures did the replacement Job draw again? Enter 0 if it skipped them all."
     points: 1

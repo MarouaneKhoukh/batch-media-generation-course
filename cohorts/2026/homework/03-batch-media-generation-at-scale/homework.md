@@ -3,27 +3,24 @@
 > [!NOTE]
 > You need a Nebius project with credits, an Object Storage bucket, and a Token Factory key for the picture judge. Check your account and Spot quota before submitting Jobs. [Module 3 setup](../../../../03-batch-media-generation-at-scale/README.md#run-from-your-own-nebius-account)
 
-Take your Homework 1 idea through **200 orders** using the Spot quota you already have. **One available Spot GPU is enough.** Save each finished asset, interrupt one Job, and see exactly what its replacement has to draw again.
-
-### Choose what to make
-
-Reuse your Homework 1 idea or adapt it to a picture and a spoken greeting. A storybook could give each child a scene and a narrator’s line. A holiday card could show each child’s wish and read their message aloud. Choose one idea you can personalize across the batch.
+Generate **one illustration per order for 200 orders**. Use the Spot quota you already have. One available GPU is enough. Partway through a Job, stop the worker. Can a replacement finish the batch without drawing the same picture twice?
 
 ### Prepare the orders
 
-1. Start with the [200-order CSV](../../../../examples/mediafactory/data/kids.csv). Keep each row’s ID. Add `wish`, `greeting`, and `prompt` for your idea. Check the enriched CSV with the Module 1 worker’s `load_kids` before submitting it.
-2. Plan **text, an illustration and a spoken greeting for all 200 orders**. With the course worker, use `--step text --step illustration --step greeting`. Pick **25 IDs** for video using a fixed random seed. Save the seed and selected IDs. For those rows, run `--step clip` against their saved illustrations in the original output folders. [Module 1 worker and disk settings](../../../../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md)
-3. Before launch, choose a budget, deadline and minimum judge pass rate for your illustrations. Use these limits during the run, including recovery. If a limit stops the run, report how far you got. [Run limits](../../../../03-batch-media-generation-at-scale/04-run-limits.md)
+1. Choose an idea you can personalize, such as a storybook scene or holiday illustration for each child. You can reuse your Homework 1 idea.
+2. Start with the [200-order CSV](../../../../examples/mediafactory/data/kids.csv). Keep each row’s ID and fill in the worker’s required text fields: `wish`, `greeting`, and `prompt`. Check the rows with `load_kids`. Use the same steps as lesson 3.1: `--step text --step illustration`. The text step saves the greeting and prompt in `card.json`; Sana reads the prompt and draws `illustration.png`. [Lesson 3.1](../../../../03-batch-media-generation-at-scale/01-batch-jobs.md)
+3. Before launch, choose a budget, deadline and minimum judge pass rate for the illustrations. If a limit stops the run, report how far you got. [Run limits](../../../../03-batch-media-generation-at-scale/04-run-limits.md)
 
-### Run with your available quota
+### Run, interrupt and resume
 
-1. **Split the list and choose how many Jobs can run at once.** For example, eight groups of 25 cover all 200 orders. With one available Spot GPU, run one group at a time. With two, you can run two groups at a time. Start the next group when a slot is free. The same limit applies to recovery and video Jobs. Use a GPU that supports your models, set a timeout, and use `--preemptible --follows-spot-price`. [Check available quota](../../../../03-batch-media-generation-at-scale/01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
-2. **Interrupt one Job after it has saved some assets.** Cancel it, wait for it to stop, and list the completed assets in its bucket folder. Identify each asset by order and step, for example `k01/illustration`. Give its replacement only the missing work. Compare the keys it actually generated with your saved list. Count the keys that appear on both lists. A new video made from an existing illustration is a different asset. [Interrupt and resume](../../../../03-batch-media-generation-at-scale/02-spot-and-interruption.md)
-3. **Read the results.** Count completed orders and illustrations that passed review. For elapsed time, include the wait between Jobs. For cost, add GPU time at your regional Spot rate for every Job, including recovery and the video sample, plus the judge fees. Record the highest number of Jobs that actually overlapped. [Cost example](../../../../03-batch-media-generation-at-scale/03-optimizing-cost.md)
+1. **Split the orders.** Eight groups of 25 is one option. With one available Spot GPU, run one group at a time. With two, you can run two at once. Apply the same limit to the replacement Job. Use a timeout and `--preemptible --follows-spot-price` on each Job. [Check available quota](../../../../03-batch-media-generation-at-scale/01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
+2. **Interrupt one group.** After a few pictures reach the bucket, cancel that Job and wait for it to stop. Save the IDs of the orders in that group with a complete, readable PNG. For example, if the first five pictures in a group of 25 are complete, give the replacement Job only the other 20 IDs.
+3. **Prove what happened.** Read the order IDs the replacement worker actually drew from its illustration timings. Compare them with your saved list. Count every ID on both lists as a redraw. Like lesson 3.2, check that the original pictures still have the same file fingerprints after recovery. [Interrupt and resume](../../../../03-batch-media-generation-at-scale/02-spot-and-interruption.md)
+4. **Read the results.** Count saved pictures and judge passes separately. Measure elapsed time from the first submission through the final outcome, including waits. Add GPU costs for every illustration attempt, including the interrupted Job and its replacement, plus the picture review fees. [Cost example](../../../../03-batch-media-generation-at-scale/03-optimizing-cost.md)
 
 ### Summary.json template
 
-Keep one `summary.json` for the whole run. Replace the placeholders with your results. Count an order as completed when all its required assets pass your delivery checks. If a limit stopped the run, put the reason in `outcome`.
+Keep one `summary.json` for the whole run. Replace the placeholders with your results. For `completed_records`, count distinct orders with a complete PNG. For `accepted_illustrations`, count those that passed the judge. Record order IDs in the two interruption lists. If a limit stopped the run, put the reason in `outcome`.
 
 ```json
 {
@@ -52,11 +49,15 @@ What was the highest number of Spot Jobs running at the same time? Enter 1 if yo
 
 ### Question 3
 
-What was the estimated total cost of your run, in USD?
+What was the estimated cost of the illustration run, including recovery and reviews, in USD?
 
 ### Question 4
 
-How many already-finished assets did the replacement Job generate again? Enter 0 if it skipped them all.
+How many previously saved pictures did the replacement Job draw again? Enter 0 if it skipped them all.
+
+### Optional: add voice or video
+
+After saving your illustration summary, you can try either extension on as many or as few orders as you like. Use `--step greeting` to turn a saved greeting into speech, or `--step clip` to animate a saved illustration. Point the worker at the order’s original output folder. The four homework answers cover the illustration run only. [Module 1 worker and disk settings](../../../../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md)
 
 ## Learning in Public
 
@@ -69,9 +70,9 @@ See the [learning in public guide](https://datatalks.club/docs/courses/zoomcamp-
 ```text
 Completed Module 3 of Production AI Agents for Generative Media!
 
-I generated personalized <image + voice> assets for <N> records on Nebius Serverless AI, with <peak Jobs> Spot Jobs running at once.
+I generated <N> personalized illustrations on Nebius Serverless AI, with <peak Jobs> Spot Jobs running at once.
 The run took <minutes> minutes and cost about $<total>, including recovery.
-I killed the run halfway and resumed it: <Z> finished items were regenerated.
+I interrupted one Job. Its replacement drew <N> missing pictures and redrew <Z> previously saved pictures.
 
 My code: <LINK>
 
