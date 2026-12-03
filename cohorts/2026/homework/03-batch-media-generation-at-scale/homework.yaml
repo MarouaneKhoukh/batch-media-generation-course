@@ -16,73 +16,23 @@ questions:
     id: q1
     type: free_form
     answer_type: any
-    prompt: "What wall time did you predict for the run, and what did you get? Format: `predicted min, actual min`."
+    prompt: "How many minutes elapsed from the first Job submission to the end of your run?"
     points: 1
   - content_id: 4d406a68-1d7d-44c4-a421-183d68d1c7b5
     id: q2
-    type: multiple_choice
+    type: free_form
     answer_type: any
-    prompt: "How many Jobs ran in parallel at peak?"
-    options:
-      - id: ten
-        label: "10"
-      - id: five-to-nine
-        label: "5–9"
-      - id: fewer-than-five
-        label: "Fewer than 5"
+    prompt: "What was the highest number of Spot Jobs running at the same time? Enter 1 if you ran them one at a time."
     points: 1
   - content_id: ca4e7b8f-e159-4e6d-8119-2ea056f4f8ed
     id: q3
     type: free_form
     answer_type: any
-    prompt: "What was the total cost of the run, in USD?"
+    prompt: "What was the estimated total cost of your run, in USD?"
     points: 1
-  - content_id: 0ab166b0-6e84-46cf-9851-ebf1cc63b94d
+  - content_id: 297ed75e-d3ba-4a2f-911e-622e699ba6f2
     id: q4
     type: free_form
     answer_type: any
-    prompt: "What was your cost per accepted asset, in USD?"
-    points: 1
-  - content_id: 98ad7233-e16d-4178-9118-afad8d9e362b
-    id: q5
-    type: free_form
-    answer_type: any
-    prompt: "How much did spot save compared with on-demand for the same billable time, in USD?"
-    points: 1
-  - content_id: 297ed75e-d3ba-4a2f-911e-622e699ba6f2
-    id: q6
-    type: free_form
-    answer_type: any
-    prompt: "How many items that were done before the kill were regenerated after the resume?"
-    points: 1
-  - content_id: 88324370-1e2b-4dc0-a3db-42bcfe1fda33
-    id: q7
-    type: multiple_choice
-    answer_type: any
-    prompt: "Which batching setup did you use for the 200 orders?"
-    options:
-      - id: one
-        label: "One record per Job"
-      - id: several
-        label: "Several records per Job, one model load each"
-      - id: other
-        label: "Other"
-    points: 1
-  - content_id: fcd687ad-47f8-4ecb-8915-9a095d179e77
-    id: q8
-    type: free_form
-    answer_type: any
-    prompt: "What were your p50 and p95 generation times per image, in seconds? Format: `p50, p95`."
-    points: 1
-  - content_id: 14661f6c-3502-4547-885e-c6c6bb6c1a59
-    id: q9
-    type: free_form
-    answer_type: any
-    prompt: "What was the judge pass rate on your run, in percent?"
-    points: 1
-  - content_id: 0310f384-2562-49db-9108-ccd53206c776
-    id: q10
-    type: free_form
-    answer_type: any
-    prompt: "For the same model and step (Sana illustration or Kokoro-82M speech), what was your median generation time in Homework 1 and Homework 3, in seconds? Enter `HW1 s, HW3 s`, or `n/a` if you have no comparable run."
+    prompt: "How many already-finished assets did the replacement Job generate again? Enter 0 if it skipped them all."
     points: 1

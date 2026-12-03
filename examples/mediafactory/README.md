@@ -119,10 +119,10 @@ uv run mediafactory run \
   --run-id m2-demo \
   --fake
 
-# Module 3 parallel batch flow (200 records over 10 batch Jobs, 25 sampled videos):
+# Module 3 batch example (200 records, one Job at a time, 25 sampled videos):
 uv run mediafactory batch \
   --app examples/mediafactory/applications/storybook \
-  --jobs 10 \
+  --jobs 1 \
   --run-id m3-demo \
   --fake
 ```

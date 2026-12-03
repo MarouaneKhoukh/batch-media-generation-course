@@ -9,7 +9,7 @@ In Module 1 you ran a worker over a list. In Module 2 you reviewed its pictures.
 The lessons build on the CLI and bucket from [1.4](../01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md), the cost formulas from [1.5](../01-consistent-media-generation-on-serverless-gpus/05-measuring-costs.md), the tickets from [2.4](../02-multi-agent-media-workflows/04-long-running-tools.md), and the judge and rubric from [2.5](../02-multi-agent-media-workflows/05-judge-loop.md).
 
 > [!IMPORTANT]
-> A new account starts with two regular and two preemptible VMs per region. Homework 3 runs ten Spot Jobs in parallel, so check that you have ten available preemptible VMs, disks and their matching allocations before the homework week. [How to check and increase quota](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
+> Homework 3 works with one available Spot GPU. Run batches one at a time, or overlap them within your existing quota. [How to check quota](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
 
 > [!WARNING]
 > If you stop a notebook early, cancel any active Jobs with `nebius ai job cancel <job_ID>` and stop any Endpoints you started. Each lesson Job has a timeout. Lesson 3.4 adds a spending limit before submission and checks it again during the run.
@@ -103,11 +103,11 @@ Live mode is the default in all four notebooks. Replaying a saved take is free. 
 
 ### From the lessons to the homework
 
-The lessons run text and illustration, using two to five Jobs at a time in the parallel examples. Homework 3 scales to 200 records, peaks at ten parallel Spot Jobs, and adds voice for everyone and video for a fixed-seed sample of 25. Check the [quota requirements](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once) before the homework week.
+The lessons run text and illustration, using two to five Jobs at a time in the parallel examples. Homework 3 scales to 200 records, uses the Spot quota you already have, and adds voice for everyone and video for a fixed-seed sample of 25. Check the [available quota](01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once) before the homework week.
 
-The [homework CSV](../examples/mediafactory/data/kids.csv) contains only `id,name,age,wishlist`. The lesson worker requires `wish`, `greeting` and `prompt` too. Generate these fields from your Homework 1 creative idea for each row before submitting Jobs. Add `--step greeting` for Kokoro voice and run `--step clip` for the sampled IDs using their saved illustrations. Divide the prepared records into disjoint groups and allow ten Jobs to run concurrently.
+The [homework CSV](../examples/mediafactory/data/kids.csv) contains only `id,name,age,wishlist`. The lesson worker requires `wish`, `greeting` and `prompt` too. Generate these fields from your Homework 1 creative idea for each row before submitting Jobs. Add `--step greeting` for Kokoro voice and run `--step clip` for the sampled IDs using their saved illustrations. Give each order to one group. With one GPU, wait for each Job to finish before starting the next.
 
-Choose and justify your own minimum acceptance rate. In 3.3, the judge passed only 12 of 25 pictures. Copying the 70% floor stops the recorded 3.4 run after five. Submit one homework `summary.json` covering all attempts, including your costs, per-image timings, judge pass rate and proof of resume. The [homework instructions and summary template](../cohorts/2026/homework/03-batch-media-generation-at-scale/homework.md#summaryjson-template) define the fields and how to compute them.
+Choose and justify your own minimum acceptance rate. In 3.3, the judge passed only 12 of 25 pictures. Copying the 70% floor stops the recorded 3.4 run after five. Submit one homework `summary.json` covering all attempts, including elapsed time, total cost, review counts and proof of resume. The [homework instructions and summary template](../cohorts/2026/homework/03-batch-media-generation-at-scale/homework.md#summaryjson-template) define the fields and how to compute them.
 
 ## Capstone Step
 
